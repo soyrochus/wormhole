@@ -49,7 +49,7 @@ class EchoTranslationProvider(TranslationProvider):
 class OpenAITranslationProvider(TranslationProvider):
     """Translation provider that uses OpenAI chat models."""
 
-    DEFAULT_MODEL = "gpt-5.2"  # "gpt-4o-mini"
+    DEFAULT_MODEL = "gpt-6-luna"
 
     def __init__(self, *, debug: bool = False) -> None:
         self.debug = debug
@@ -194,9 +194,16 @@ class OpenAITranslationProvider(TranslationProvider):
     ) -> list[dict[str, Any]]:
         """Call the OpenAI Responses API and return structured JSON data."""
 
+        # Translation is a bounded text transformation. Use the supported
+        # low-overhead mode for the direct OpenAI Luna model; Azure deployment
+        # names are opaque, and explicit overrides retain their prior settings.
+        options = {}
+        if self.provider_kind == "openai" and model == "gpt-6-luna":
+            options["reasoning"] = {"effort": "none"}
         try:
             response = self._client.responses.create(
                 model=model,
+                **options,
                 input=[
                     {
                         "role": "system",
@@ -355,10 +362,15 @@ class LegacyOpenAITranslationProvider(OpenAITranslationProvider):
     ) -> list[dict[str, Any]]:
         """Call the Chat Completions API and return structured JSON data."""
 
+        options = {}
+        if self.provider_kind == "openai" and model == "gpt-6-luna":
+            # Non-default temperature is supported only with reasoning disabled.
+            options["reasoning_effort"] = "none"
         try:
             response = self._client.chat.completions.create(
                 model=model,
                 temperature=0,
+                **options,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {

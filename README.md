@@ -54,7 +54,7 @@ The CLI is designed for teams that want a provider-agnostic workflow: switching 
    ```bash
    echo "OPENAI_API_KEY=sk-your-key" >> .env
    # Optional: override the default OpenAI model globally
-   # echo "OPENAI_MODEL=gpt-4o-mini" >> .env
+   # echo "OPENAI_MODEL=gpt-6-luna" >> .env
    # Optional additional flags:
    # echo "WORMHOLE_PROVIDER_DEBUG=1" >> .env
    ```
@@ -131,7 +131,7 @@ UV_ARGS="--python 3.11" ./wormhole.sh --version
 | `-s, --source-language` | Optional source language hint. | Helps segmentation and provider prompts. |
 | `-o, --output` | Output file path. | Defaults to appending the target language to the input stem; the input file is never overwritten. |
 | `-p, --provider` | Translation provider identifier. | Defaults to `openai`. |
-| `-m, --model` | Provider-specific model or engine name. | Overrides provider default (OpenAI reads `OPENAI_MODEL` if set, otherwise `gpt-5.2`). |
+| `-m, --model` | Provider-specific model or engine name. | Overrides provider default (OpenAI reads `OPENAI_MODEL` if set, otherwise `gpt-6-luna`). |
 | `-b, --batch-guidance` | Approximate max characters per translation batch. | Integer, default `2000`; sentences are kept intact where possible. |
 | `-i, --instructions` | Custom instructions appended to the translation prompt. | Free-form text added to the LLM system prompt for every batch. |
 | `-f, --force` | Allow overwriting an existing output file. | Without this flag, the CLI aborts if the output path exists. |
