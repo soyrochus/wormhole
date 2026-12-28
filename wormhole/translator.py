@@ -82,6 +82,8 @@ class TranslationRunner:
         start_time = time.time()
 
         document_type, handler = detect_handler(self.input_path)
+        for warning in handler.warnings:
+            self.io.error(warning)
         units = handler.extract_text_units()
 
         segmenter = Segmenter(self.batch_budget)
@@ -161,8 +163,10 @@ class TranslationRunner:
             total_segments=total_segments,
             total_batches=len(batches),
             total_errors=len(self.error_policy.records),
-            provider_name=self.provider_name or "openai",
-            model=self.model,
+            provider_name=getattr(provider, "name", None)
+            or self.provider_name
+            or "openai",
+            model=self.model or getattr(provider, "_default_model", None),
             target_language=self.target_language,
             source_language=self.source_language,
             elapsed_seconds=elapsed,
@@ -266,7 +270,7 @@ def validate_paths(
 
     if not input_path.exists():
         raise FileNotFoundError(
-            "Input file not found. Please provide a readable .docx or .pptx file."
+            "Input file not found. Please provide a readable .docx, .pptx or .xlsx file."
         )
     if not input_path.is_file():
         raise WormholeError("Input path must be a file.")

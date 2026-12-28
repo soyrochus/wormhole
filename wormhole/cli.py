@@ -27,13 +27,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wormhole",
         description=(
-            "Translate Word (.docx) and PowerPoint (.pptx) documents while preserving layout."
+            "Translate Word (.docx), PowerPoint (.pptx) and Excel (.xlsx) documents "
+            "while preserving layout."
         ),
     )
     parser.add_argument(
         "input_file",
         nargs="?",
-        help="Path to the .docx or .pptx file to translate.",
+        help="Path to the .docx, .pptx or .xlsx file to translate.",
     )
     parser.add_argument(
         "-t",
@@ -54,7 +55,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-p",
         "--provider",
-        help="Translation provider identifier (default: openai).",
+        help=(
+            "Translation provider: openai (default), legacy-openai, or a "
+            "subscription-backed agent CLI: claude-code, codex, copilot."
+        ),
     )
     parser.add_argument(
         "-m",

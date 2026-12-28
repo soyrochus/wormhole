@@ -2,7 +2,7 @@
 
 ## Overview
 
-Wormhole is a document translator that preserves layout and structure while translating content in Word (.docx) and PowerPoint (.pptx) files. It supports both CLI and GUI interfaces, using pluggable translation providers (OpenAI, Azure OpenAI) with batch processing for efficiency.
+Wormhole is a document translator that preserves layout and structure while translating content in Word (.docx), PowerPoint (.pptx) and Excel (.xlsx) files. It supports both CLI and GUI interfaces, using pluggable translation providers (OpenAI, Azure OpenAI) with batch processing for efficiency.
 
 ## Architecture
 
@@ -45,8 +45,10 @@ graph TB
 ## Core Components
 
 ### 1. Document Layer (`documents.py`)
-- **Supported Formats**: .docx (Word), .pptx (PowerPoint)
+- **Supported Formats**: .docx (Word), .pptx (PowerPoint), .xlsx (Excel)
+- **Handlers**: `DocxDocumentHandler`, `PptxDocumentHandler`, `XlsxDocumentHandler`
 - **Handler Detection**: Auto-detects format and selects appropriate handler
+- **Excel specifics**: only string cells containing letters are translated; one text unit per distinct string across the workbook (its setter writes every matching cell); handler `warnings` flag charts, drawings and pivot tables that `openpyxl` may not round-trip and are printed by `TranslationRunner.run()`
 - **Operations**:
   - Extract text units while preserving structure (tables, headers, footers, text boxes)
   - Assign stable IDs to each text unit
@@ -89,6 +91,7 @@ graph LR
 - **OpenAI Implementation**: Supports both:
   - Standard OpenAI API (Responses mode)
   - Azure OpenAI (via `LLM_PROVIDER=azure_openai`)
+- **Agent CLI Implementations** (`agent_providers.py`): `claude-code`, `codex` and `copilot` run the locally installed, signed-in CLI as a subprocess per batch, so the user's subscription is used and no API key is required. They share prompt building and JSON parsing with the OpenAI provider through `JsonPromptTranslationProvider`.
 - **Provider Selection**: Via `LLM_PROVIDER` env var or `--provider` flag
 - **Model Selection**: Via `--model` flag or provider defaults
 
@@ -293,9 +296,10 @@ wormhole/
 ├── cli.py               # CLI interface & execute_translation()
 ├── gui.py               # Tkinter GUI & launch_gui()
 ├── translator.py        # TranslationRunner orchestrator
-├── documents.py         # Document handlers (.docx, .pptx)
+├── documents.py         # Document handlers (.docx, .pptx, .xlsx)
 ├── segmenter.py         # Text segmentation & batching
 ├── providers.py         # Translation provider implementations
+├── agent_providers.py   # Subscription-backed providers (Claude Code, Codex, Copilot CLIs)
 ├── interaction.py       # I/O abstraction (TranslationIO protocol)
 ├── errors.py            # Error definitions & ErrorTracker
 ├── policy.py            # Error policy thresholds
@@ -308,7 +312,7 @@ wormhole/
 **Environment Variables**:
 ```bash
 # Translation provider
-LLM_PROVIDER=openai              # or azure_openai
+LLM_PROVIDER=openai              # or azure_openai, claude-code, codex, copilot
 OPENAI_API_KEY=sk-...            # Required for openai
 
 # Azure OpenAI (if LLM_PROVIDER=azure_openai)
@@ -350,7 +354,7 @@ After translation completes, a `TranslationSummary` is returned:
 class TranslationSummary:
     input_path: pathlib.Path
     output_path: pathlib.Path
-    document_type: str              # "docx" or "pptx"
+    document_type: str              # "docx", "pptx" or "xlsx"
     source_language: str | None
     target_language: str
     provider_name: str
