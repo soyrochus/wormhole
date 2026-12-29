@@ -1,0 +1,37 @@
+[package]
+name = "wormhole-rs"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Translate Word, PowerPoint and Excel documents with native Rust"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:eframe", "dep:rfd"]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.5", features = ["derive"] }
+dotenvy = "0.15"
+eframe = { version = "0.36", optional = true, default-features = false, features = ["accesskit", "default_fonts", "glow", "x11", "wayland"] }
+rfd = { version = "0.17", optional = true }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+roxmltree = "0.21"
+same-file = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "net", "time", "process", "io-util", "signal", "macros"] }
+zip = { version = "2.6", default-features = false, features = ["deflate"] }
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tiny_http = "0.12"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true

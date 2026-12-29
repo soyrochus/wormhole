@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Wormhole Rust
+Comment=Translate Word, PowerPoint and Excel documents
+Exec=wormhole-rs --gui
+Icon=accessories-dictionary
+Terminal=false
+Categories=Office;
+Keywords=Translate;Word;PowerPoint;Excel;

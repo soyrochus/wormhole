@@ -1,0 +1,94 @@
+{
+  "xlsx": [
+    [
+      {
+        "id": "sheet0.A1#seg0",
+        "text": "SRCYes"
+      },
+      {
+        "id": "sheet0.C1#seg0",
+        "text": "SRCNo"
+      },
+      {
+        "id": "sheet0.A3#seg0",
+        "text": "SRCRepeat"
+      },
+      {
+        "id": "sheet0.B3#seg0",
+        "text": "SRCRich style"
+      },
+      {
+        "id": "sheet0.G3#seg0",
+        "text": "SRCResult"
+      },
+      {
+        "id": "sheet0.A5#seg0",
+        "text": "SRCMerged"
+      },
+      {
+        "id": "sheet1.B1#seg0",
+        "text": "SRCHidden"
+      }
+    ]
+  ],
+  "pptx": [
+    [
+      {
+        "id": "slide0.shape0.tf.p0#seg0",
+        "text": "<run id=\"slide0.shape0.tf.p0.r0\">SRCSlide </run><run id=\"slide0.shape0.tf.p0.r1\">SRCName</run>"
+      },
+      {
+        "id": "slide0.shape1.table.row0.cell0.p0.r0#seg0",
+        "text": "SRCTable"
+      },
+      {
+        "id": "slide1.shape0.tf.p0.r0#seg0",
+        "text": "SRCSecond"
+      },
+      {
+        "id": "slide0.notes.p0.r0#seg0",
+        "text": "SRCNotes"
+      },
+      {
+        "id": "slide0.notes.shape1.p0.r0#seg0",
+        "text": "SRCNotes"
+      }
+    ]
+  ],
+  "docx": [
+    [
+      {
+        "id": "body.p0#seg0",
+        "text": "<run id=\"body.p0.r0\">SRCBudget &amp; </run><run id=\"body.p0.r1\">SRCcost &lt; 300 EUR.</run>"
+      },
+      {
+        "id": "body.p1.r0#seg0",
+        "text": "SRCRepeat"
+      },
+      {
+        "id": "body.p2.r0#seg0",
+        "text": "SRCRepeat"
+      },
+      {
+        "id": "body.table0.row0.cell0.p0.r0#seg0",
+        "text": "SRCMerged"
+      },
+      {
+        "id": "section0.header.p0.r0#seg0",
+        "text": "SRCHeader"
+      },
+      {
+        "id": "section0.footer.p0.r0#seg0",
+        "text": "SRCFooter"
+      },
+      {
+        "id": "section1.header.p0.r0#seg0",
+        "text": "SRCHeader"
+      },
+      {
+        "id": "section1.footer.p0.r0#seg0",
+        "text": "SRCFooter"
+      }
+    ]
+  ]
+}
