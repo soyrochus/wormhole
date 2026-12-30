@@ -2,31 +2,51 @@
 
 `wormhole-rs` translates Word (`.docx`), PowerPoint (`.pptx`) and Excel (`.xlsx`) documents. The CLI and desktop use the same Rust engine. They run independently of Python, uv and Microsoft Office. The existing `wormhole` application and its launchers remain available. This is a review build. Read [validation and limitations](VALIDATION.md) before translating production files.
 
+If you have a release archive or installer, skip to [Install a packaged build](#install-a-packaged-build). The repository's `specs/port-to-rust-spec.md` describes the scope of the Rust port.
+
 ## Build and try it offline
 
-Install the stable Rust toolchain with Cargo and a native linker. On Windows use the MSVC C++ build tools and Windows SDK. On macOS install the Xcode command line tools. On Debian or Ubuntu, install the desktop build dependencies with
+### Prerequisites for a source build
+
+- **macOS** — Install the Xcode Command Line Tools with `xcode-select --install`.
+- **Windows** — Install the [MSVC C++ build tools and Windows SDK](https://rust-lang.github.io/rustup/installation/windows-msvc.html).
+- **Linux** — Install a C compiler and linker. On Debian or Ubuntu, use the commands below. Omit the last command for a CLI-only build.
 
 ```sh
-sudo apt-get install build-essential pkg-config libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+sudo apt-get update
+sudo apt-get install build-essential curl
+sudo apt-get install pkg-config libxkbcommon-dev libwayland-dev libgl1-mesa-dev
 ```
 
-Run these commands from the repository root. Cargo downloads the dependencies pinned in `rust/Cargo.lock` on the first build.
+Install stable Rust and Cargo with [rustup](https://rust-lang.org/tools/install/). On Linux or macOS, use the following commands. On Windows, run `rustup-init.exe`, select the stable MSVC toolchain and reopen PowerShell.
 
 ```sh
-cd rust
-cargo build --release --locked
-./target/release/wormhole-rs --help
-./target/release/wormhole-rs tests/fixtures/word.docx -t es -p echo --non-interactive -o target/example.docx
-./target/release/wormhole-rs --gui -p echo -t es
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
 ```
 
-On Windows run `.\target\release\wormhole-rs.exe`. **Echo copies the original text.** It tests the document pipeline without using a key, network or agent. Choose a translation provider for actual translation. Use a fresh output name when repeating the example.
+Verify `rustc --version` and `cargo --version`. If an older toolchain cannot build the locked dependencies, run `rustup update stable`. Cargo fetches dependencies on the first build. Once built, the offline check needs no network, agent or key.
 
-For servers, `cargo build --release --locked --no-default-features` omits the GUI and native dialogs. Both configurations write the same executable path. To install on your Cargo path, run `cargo install --locked --path .` from `rust/`, optionally with `--no-default-features`. Remove a Cargo installation with `cargo uninstall wormhole-rs`.
+### Run from the repository root
+
+```sh
+cargo build --manifest-path rust/Cargo.toml --release --locked
+./wormhole-rs.sh --help
+./wormhole-rs.sh rust/tests/fixtures/word.docx -t es -p echo --non-interactive -o rust/target/echo-test.docx
+./wormhole-rs.sh --gui -p echo -t es
+```
+
+**Echo copies the original text.** The sample should report 10 processed units, zero skips and a retained Word field. Choose a translation provider for actual translation and a fresh output name on subsequent runs.
+
+On Linux and macOS, `./wormhole-rs.sh` opens the desktop when called without arguments. It checks release and debug builds in that order and runs Cargo if neither exists. Rebuild explicitly after source changes. The script preserves the working directory for relative paths and settings lookup. On Windows, substitute `.\rust\target\release\wormhole-rs.exe` for `./wormhole-rs.sh` and include `--gui` for desktop use.
+
+For a headless build, run `cargo build --manifest-path rust/Cargo.toml --release --locked --no-default-features`. This omits the GUI and native dialogs. Both variants write the same executable path. Run the default build again to restore the desktop.
+
+To install the command for your user, run `cargo install --locked --path rust` from the repository root, optionally with `--no-default-features`. Remove a Cargo installation with `cargo uninstall wormhole-rs`.
 
 ## Install a packaged build
 
-Unpack the archive for your platform. Release binaries require no Rust toolchain. The desktop uses egui, native file dialogs and a graphics driver. Linux needs a working X11 or Wayland session and a desktop file chooser portal.
+Unpack the archive for your platform. Release binaries require no Rust toolchain. The desktop uses egui, native file dialogs and a graphics driver. Linux needs an X11 or Wayland session with OpenGL. For native file selection, use `xdg-desktop-portal` with a GTK, GNOME or KDE backend. The file dialog can fall back to `zenity`.
 
 - **Linux** — Run `./install-linux.sh` in the extracted directory. The default destination is `~/.local/bin/wormhole-rs`. Add that directory to `PATH` if necessary. The desktop archive also installs a **Wormhole Rust** menu entry. Run the new installer to update or `./install-linux.sh --uninstall` to remove. Set the same absolute `PREFIX` each time for a custom destination. Installing the CLI-only archive removes the Rust menu entry.
 - **macOS** — Open the DMG and copy **Wormhole Rust.app** to Applications. To upgrade, replace that app. To uninstall, delete it. The archive also contains `bin/wormhole-rs` for terminal use.
@@ -88,7 +108,7 @@ The engine edits XML ranges and copies unchanged ZIP members. Use ordinary unenc
 
 ## Development and packaging
 
-From `rust/` run
+For development, add the formatter and linter with `rustup component add rustfmt clippy`. Run the following checks from `rust/`.
 
 ```sh
 cargo fmt --all -- --check

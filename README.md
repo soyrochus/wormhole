@@ -1,6 +1,7 @@
 # Wormhole Document Translator
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Rust stable](https://img.shields.io/badge/Rust-stable-b7410e.svg)](https://rust-lang.org/tools/install/)
 ![Python 3.13+](https://img.shields.io/badge/Python-3.13%2B-blue.svg)
 [![Env: uv](https://img.shields.io/badge/Env-uv-8A2BE2.svg)](https://docs.astral.sh/uv/)
 ![OS: macOS | Linux | Windows](https://img.shields.io/badge/OS-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)
@@ -9,172 +10,202 @@
 
 ![Wormhole icon](images/wormhole-min.png)
 
-Wormhole is a command-line translator that rewrites Word (`.docx`), PowerPoint (`.pptx`) and Excel (`.xlsx`) files into another language while keeping the original layout intact. The tool walks every paragraph, table cell, header, footer, text box, note, and worksheet cell, collects their text with deterministic identifiers, batches the content for an LLM, reinserts the translated text in place, and finally saves the result as a new document plus a friendly completion report.
+Wormhole translates Word (`.docx`), PowerPoint (`.pptx`) and Excel (`.xlsx`) documents. It saves a new file and reports which text units were translated or skipped. Review the result for layout changes, especially when translations are longer than the original text.
 
-The CLI is designed for teams that want a provider-agnostic workflow: switching to a different LLM requires only a new adapter, not a new command-line contract.
+Both applications track text by ID, preserve styled runs, group segments into batches and retry failed requests. You can use OpenAI, Azure OpenAI or a signed-in agent CLI.
 
-## Key Features
+Choose either application or install both. The existing `wormhole` command and Python launchers stay in place. **Wormhole Rust runs without Python, uv or Microsoft Office.**
 
-- Full support for `.docx` and `.pptx` sources (body, tables, headers/footers, notes).
-- Support for `.xlsx` workbooks: text cells on every worksheet, with repeated values translated once and consistently (see [Known limitations for Excel](#known-limitations-for-excel)).
-- Deterministic IDs for every text unit to guarantee stable reinsertion.
-- Layout-preserving reinsertion, even across runs with custom formatting.
-- Batch planner that respects sentence boundaries with a default 2,000 character budget.
-- Automatic retries, resumable error policy, and friendly messaging for interactive and non-interactive environments.
-- Provider abstraction with an OpenAI implementation out of the box and support for `.env` configuration via `python-dotenv`.
+| Application | Run from the checkout on Linux or macOS | Source build requirements |
+| --- | --- | --- |
+| [Rust desktop and CLI](#install-wormhole-rust) | `./wormhole-rs.sh` | Stable Rust, Cargo, native build tools and desktop libraries |
+| [Rust CLI only](#build-the-cli-only) | `./wormhole-rs.sh --help` after the CLI-only build | Stable Rust, Cargo and native build tools |
+| [Python desktop and CLI](#install-wormhole-python) | `./wormhole.sh --gui` | Python 3.13+, uv and Tkinter for the GUI |
 
-## Requirements
+The [Rust port specification](specs/port-to-rust-spec.md) describes the two applications and open review decisions. The [validation notes](rust/VALIDATION.md) cover Linux testing, performance and known differences. See [TECHSPEC.md](TECHSPEC.md) for the Python implementation.
 
-- Python 3.13 (managed through [uv](https://github.com/astral-sh/uv)).
-- An OpenAI API key (`OPENAI_API_KEY`) when using the default provider, **or** no API key at all when translating through a signed-in Claude Code, Codex or GitHub Copilot CLI (see [Using a subscription instead of an API key](#using-a-subscription-instead-of-an-api-key)).
-- Optional `.env` file in the project root for environment configuration (`OPENAI_API_KEY`, `WORMHOLE_PROVIDER_DEBUG`, etc.).
+## Installation
 
-## Installation (uv only)
+If you have a compiled Rust archive or installer, follow the [package instructions](rust/README.md#install-a-packaged-build). You can skip the compiler, Cargo and source checkout.
 
-1. **Install uv**  
-   Follow the official uv installation guide: <https://docs.astral.sh/uv/>.
+For a source installation, clone the repository once. Run the commands below from its root.
 
-2. **Clone the repository**
+```sh
+git clone https://github.com/soyrochus/wormhole.git
+cd wormhole
+```
 
-   ```bash
-   git clone https://github.com/your-org/wormhole.git
-   cd wormhole
-   ```
+## Install Wormhole Rust
 
-3. **Sync dependencies with uv**
-   
-   ```bash
-   uv sync
-   ```
-   
-   `uv` reads `pyproject.toml` and `uv.lock`, creating an isolated environment pinned to the recorded dependency versions.
+### Install native dependencies
 
-4. **Configure credentials**  
-   Create a `.env` file or export environment variables so the CLI can load your credentials:
-   
-   ```bash
-   echo "OPENAI_API_KEY=sk-your-key" >> .env
-   # Optional: override the default OpenAI model globally
-   # echo "OPENAI_MODEL=gpt-6-luna" >> .env
-   # Optional additional flags:
-   # echo "WORMHOLE_PROVIDER_DEBUG=1" >> .env
-   ```
-   
-   `wormhole.cli` calls `load_dotenv()` on startup, so entries in `.env` automatically populate the environment.
+**Debian or Ubuntu** — Install the compiler and linker for either build. The last command adds the desktop dependencies and can be skipped on a CLI-only machine.
+
+```sh
+sudo apt-get update
+sudo apt-get install build-essential curl
+sudo apt-get install pkg-config libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+```
+
+The Linux desktop needs an X11 or Wayland session and an OpenGL driver. For file pickers, use `xdg-desktop-portal` with the backend for your desktop, such as `xdg-desktop-portal-gtk`, `xdg-desktop-portal-gnome` or `xdg-desktop-portal-kde`. The file picker can fall back to `zenity`.
+
+**macOS** — Install the Xcode Command Line Tools with `xcode-select --install` if needed.
+
+**Windows** — Install the [Visual Studio C++ Build Tools and Windows SDK](https://rust-lang.github.io/rustup/installation/windows-msvc.html). Choose the MSVC tools for your architecture.
+
+### Install Rust and Cargo
+
+Use the stable toolchain from [rustup](https://rust-lang.org/tools/install/). On Linux or macOS, run the installer and load Cargo into the current shell.
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
+```
+
+On Windows, run `rustup-init.exe` from the same page, select the stable MSVC toolchain and reopen PowerShell. If you already use rustup, run `rustup update stable` to update your toolchain.
+
+Check that both tools are on `PATH`.
+
+```sh
+rustc --version
+cargo --version
+```
+
+Cargo downloads and compiles the dependencies in [rust/Cargo.toml](rust/Cargo.toml) using the versions pinned in [rust/Cargo.lock](rust/Cargo.lock). The first build requires network access unless the crates are already cached.
+
+### Build the desktop and CLI
+
+The default build includes both the desktop and CLI. Use the same build command on Linux, macOS and Windows. For a headless installation, skip to [Build the CLI only](#build-the-cli-only).
+
+```sh
+cargo build --manifest-path rust/Cargo.toml --release --locked
+```
+
+On Linux or macOS, [wormhole-rs.sh](wormhole-rs.sh) opens the desktop with no arguments. It forwards any arguments to the Rust executable and preserves your working directory.
+
+```sh
+./wormhole-rs.sh
+./wormhole-rs.sh --help
+./wormhole-rs.sh --gui -t Spanish -p echo
+```
+
+The launcher checks the release build first, then the debug build. If neither exists, it uses Cargo to build and run the default release. **After updating the source, rerun the build command** because the launcher reuses an existing binary.
+
+On Windows, run the executable directly from PowerShell.
+
+```powershell
+.\rust\target\release\wormhole-rs.exe --gui
+.\rust\target\release\wormhole-rs.exe --help
+```
+
+### Build the CLI only
+
+For a server or a machine without desktop libraries, disable the default `desktop` feature.
+
+```sh
+cargo build --manifest-path rust/Cargo.toml --release --locked --no-default-features
+```
+
+Both builds use `rust/target/release/wormhole-rs` (`wormhole-rs.exe` on Windows) unless you set `CARGO_TARGET_DIR`. The most recent build determines whether `--gui` is available. Use CLI arguments with `./wormhole-rs.sh` after a CLI-only build. To restore the desktop, rerun the default build.
+
+### Check the installation offline
+
+Run this from the repository root with either Rust build. On Windows, replace `./wormhole-rs.sh` with `.\rust\target\release\wormhole-rs.exe`.
+
+```sh
+./wormhole-rs.sh rust/tests/fixtures/word.docx -t es -p echo --non-interactive -o rust/target/echo-test.docx
+```
+
+The `echo` provider copies the original text without sending it to a service. Expect `rust/target/echo-test.docx` with 10 processed units and zero skips. The sample contains a Word field, so the warning about a retained paragraph is expected. Choose another output name for a second run.
+
+### Install the command on your PATH
+
+Optionally run `cargo install --path rust --locked` from the repository root. Add `--no-default-features` for the CLI-only version. With Cargo’s bin directory on `PATH`, use `wormhole-rs --help` anywhere or `wormhole-rs --gui` with the desktop build. Remove a Cargo installation with `cargo uninstall wormhole-rs`.
+
+## Install Wormhole Python
+
+Install [uv](https://docs.astral.sh/uv/) and use Python 3.13 or newer. The desktop also needs Tkinter. Sync the dependencies from `pyproject.toml` and `uv.lock`, then check the CLI.
+
+```sh
+uv sync --frozen
+uv run python -m wormhole --help
+```
+
+Use `./wormhole.sh --gui` on Linux or macOS and `.\wormhole.ps1 --gui` on Windows. The Python launchers run `uv sync` before starting `python -m wormhole`. Set `UV_SYNC=0` to skip the explicit sync step or use `UV_ARGS` for extra `uv run` options, for example `UV_ARGS="--python 3.13" ./wormhole.sh --help`. These settings affect only Python.
+
+![Wormhole Python desktop](images/wormhole-gui.png)
 
 ## Usage Overview
 
-Run the CLI through uv so dependencies resolve inside the managed environment:
+For OpenAI, set `OPENAI_API_KEY` in your environment or in a private `.env` in the repository root. Optionally set `OPENAI_MODEL`. Use [example.env](example.env) as a template if you need one. For Azure OpenAI or a signed-in Claude Code, Codex or GitHub Copilot CLI, see [Working with Providers](#working-with-providers).
 
-```bash
-# Show help
-uv run python -m wormhole.cli --help
+Rust looks for `.env` in the working directory and its parents, then `~/.config/wormhole-rs/env`. Set `WORMHOLE_ENV_FILE` to select a trusted file explicitly, for example when launching from another directory. Process environment values take precedence. See [Rust provider configuration](rust/README.md#configure-providers) for executable overrides and endpoint settings.
 
-# Translate a document
-uv run python -m wormhole.cli \
-  devloop.pptx \
-  --target-language en \
-  --source-language es \
-  --output devloop_en.pptx \
-  --verbose
+Use the same translation options with either application. Choose one example for your platform and supply your own input file.
 
-# Translate an Excel workbook (writes response-matrix_en.xlsx)
-uv run python -m wormhole.cli response-matrix.xlsx --target-language en
+```sh
+# Rust on Linux or macOS
+./wormhole-rs.sh report.docx -t es -o report_rust_es.docx
+./wormhole-rs.sh devloop.pptx -t en -s es -o devloop_en.pptx -v
+./wormhole-rs.sh response-matrix.xlsx -t en
+
+# Python on Linux or macOS
+./wormhole.sh report.docx -t es -o report_python_es.docx
 ```
 
-Alternatively, the project exposes a convenience entry point via `main.py`:
-
-```bash
-uv run main.py devloop.pptx --target-language en
+```powershell
+# Rust and Python on Windows
+.\rust\target\release\wormhole-rs.exe report.docx -t es -o report_rust_es.docx
+.\wormhole.ps1 report.docx -t es -o report_python_es.docx
 ```
 
-During execution Wormhole prints progress (and, optionally, provider debug output) and writes a summary that includes translated units, skipped elements, batch counts, and elapsed time. The original document remains untouched; the translated file is written to the path you specified or, by default, a sibling file suffixed with the sanitized target language.
-
-Prefer a visual workflow? Launch the Tkinter GUI with `./wormhole.sh --gui` on MacOS and Linux or `./wormhole.ps1 --gui` on Windows; the window maps all core CLI options and still streams debug/verbose logs to the terminal.
-
-![WOrmhole Screen shot](./images/wormhole-gui.png)
+By default, `report.docx -t es` writes `report_es.docx` next to the source. Use distinct `-o` paths when comparing the applications. Each run can incur provider charges. Check the completion report for skipped units. Rust also reports protected locations and detected unsupported content.
 
 ## Known limitations for Excel
 
-Wormhole translates the text in worksheet cells of `.xlsx` workbooks, on every sheet (hidden sheets included). Numbers, dates, booleans, formulas and cell formatting are left as they are. Each distinct cell text is translated once and written to every cell that holds it, so labels stay consistent across a column.
+Both applications process text cells containing letters, including cells on hidden worksheets. Repeated eligible labels share one translation. Sheet names, formulas, dates, numbers, booleans, comments, chart titles and validation lists are outside the translation scope. Use `.xlsx` files. Other spreadsheet formats such as `.xlsm`, `.xls`, `.xlsb` and `.csv` are unsupported.
 
-Not translated:
+| What to review | Rust | Python |
+| --- | --- | --- |
+| Formulas and validation | Protects cells identified in direct comparisons with text and literal validation lists. Complex dependencies can still change results. | Translating a label can break a comparison, lookup or dropdown choice. |
+| Mixed formatting | Keeps rich-text cells unchanged and reports them as protected. | Text can lose formatting within a cell. |
+| Charts, drawings and pivots | Copies untouched package parts and flags detected unsupported content. | `openpyxl` may alter charts or images and drop shapes or text boxes. |
 
-- Sheet names (formulas reference them by name).
-- Formula cells, including string literals inside formulas.
-- Cell comments / notes, data-validation dropdown lists, headers / footers, defined names, chart titles, text boxes and shapes.
-- Text-typed cells without any letters, such as `2024-01` or `1.2.3`.
-- `.xlsm`, `.xls`, `.xlsb` and `.csv` files are rejected as unsupported.
-
-Things to check in the translated workbook:
-
-- **Formulas that depend on translated text.** A formula such as `=IF(A1="Sí", …)` or a `VLOOKUP` keyed on a text label stops matching once the label is translated. Wormhole does not detect this.
-- **Mixed formatting inside a cell.** A cell with, for example, one bold word is translated as plain text; the whole cell then carries the cell-level format.
-- **Charts, images, shapes, text boxes and pivot tables.** The workbook is rewritten by `openpyxl`, which only writes back what it models. Shapes and text boxes are dropped; charts and images are usually kept but may be altered; pivot tables and some conditional-formatting or extension features should be verified. Wormhole prints a warning when the source workbook contains any of these.
-
-## Architecture & Technical Details
-
-For a complete technical overview including architecture diagrams, component descriptions, data flow, and design decisions, see [TECHSPEC.md](TECHSPEC.md).
-
-### Launcher scripts (Bash and PowerShell)
-
-If you prefer a one-command launcher that manages the uv environment for you, use the included wrappers:
-
-macOS/Linux (Bash/zsh):
-
-```bash
-./wormhole.sh --help
-./wormhole.sh input.docx -t ES -s EN -o output_es.docx -v
-```
-
-Windows or PowerShell Core:
-
-```powershell
-./wormhole.ps1 --help
-./wormhole.ps1 input.pptx -t EN -s ES -o output_en.pptx -v
-```
-
-Both launchers:
-
-- Run `uv sync` automatically (set `UV_SYNC=0` to skip)
-- Forward all CLI arguments to the module (`wormhole.cli`)
-- Accept extra uv options via `UV_ARGS` (for example to pin Python):
-
-```bash
-UV_ARGS="--python 3.11" ./wormhole.sh --version
-```
+Check formulas, validation choices and formatting in the translated workbook. Rust offers a chance to stop before sending a flagged workbook. With `--non-interactive` it keeps the protections and proceeds with warnings. See [Rust document coverage](rust/README.md#document-coverage) for Word and PowerPoint limitations too.
 
 ## Command-Line Reference
 
 | Option | Description | Notes |
 | ------ | ----------- | ----- |
-| `input_file` | Path to the `.docx`, `.pptx` or `.xlsx` file to translate. | Required positional argument. |
-| `-t, --target-language` | Destination language (ISO-639 code or full name). | Required. |
-| `-s, --source-language` | Optional source language hint. | Helps segmentation and provider prompts. |
-| `-o, --output` | Output file path. | Defaults to appending the target language to the input stem; the input file is never overwritten. |
-| `-p, --provider` | Translation provider identifier. | Defaults to `openai`. |
+| `-h, --help` | Show available options and exit. | No document or credentials required. |
+| `input_file` | Path to the `.docx`, `.pptx` or `.xlsx` file to translate. | Required for CLI translation. |
+| `-t, --target-language` | Destination language (ISO code or full name). | Required for CLI translation. |
+| `-s, --source-language` | Optional source language hint. | Included in the provider prompt. |
+| `-o, --output` | Output file path. | Defaults to a sibling file with a language suffix. |
+| `-p, --provider` | Translation provider identifier. | Overrides the configured provider. The fallback is `openai`. |
 | `-m, --model` | Provider-specific model or engine name. | Overrides provider default (OpenAI reads `OPENAI_MODEL` if set, otherwise `gpt-6-luna`). |
-| `-b, --batch-guidance` | Approximate max characters per translation batch. | Integer, default `2000`; sentences are kept intact where possible. |
+| `-b, --batch-guidance` | Approximate max characters per translation batch. | Defaults to `2000` Unicode characters. Styled paragraphs may exceed it. |
 | `-i, --instructions` | Custom instructions appended to the translation prompt. | Free-form text added to the LLM system prompt for every batch. |
 | `-f, --force` | Allow overwriting an existing output file. | Without this flag, the CLI aborts if the output path exists. |
-| `--non-interactive` | Disable prompts and automatic pauses. | Suitable for CI; still respects error thresholds. |
+| `--non-interactive` | Disable prompts. | Retries and error thresholds still apply. |
 | `-v, --verbose` | Print detailed progress information. | Helpful for tracking segmentation and batches. |
-| `--debug-provider` | Log full provider request/response payloads to stderr. | Equivalent env vars: `WORMHOLE_PROVIDER_DEBUG=1` or `WORMHOLE_DEBUG_PROVIDER=1`. |
-| `--gui` | Launch the Tkinter-based configuration window. | Ideal for interactive runs; CLI-only flags such as `--verbose` still print to the console. |
+| `--debug-provider` | Log provider prompts and replies. | May expose document text. See [provider settings](#working-with-providers). |
+| `--gui` | Open the desktop with any supplied values prefilled. | Rust uses egui with the `desktop` feature. Python uses Tkinter. |
 
 ### Error Handling Notes
 
 - The input document is opened read-only and never overwritten.
 - If the output file exists and `--force` is not supplied, Wormhole exits with a friendly message.
-- Recoverable errors are retried automatically (up to three times per batch). After repeated failures, you can choose to continue, retry, or abort; in non-interactive mode the CLI continues until policy limits are exceeded.
-- Irrecoverable errors (missing files, unsupported types, configuration issues) produce human-readable guidance and exit with a non-zero code.
+- Failed requests can be retried up to three times. Repeated errors prompt you to continue, retry or abort. Unattended runs stop at the error threshold.
+- Rust returns `0` for completion, `1` for an operational failure and `2` for usage errors or an abort. A completed run can include skipped units.
+- For Python automation, use `uv run python -m wormhole.cli`. The historical `python -m wormhole` entry point used by the wrappers discards the return value from `main()`.
 
 ## Custom Instructions
 
 The `-i` / `--instructions` flag lets you append domain-specific guidance to the translation prompt sent to the LLM on every batch. This is useful when general-purpose translation is not enough and the source material requires specialised handling.
 
 ```bash
-uv run python -m wormhole.cli contract.docx -t es \
+./wormhole-rs.sh contract.docx -t es \
   --instructions "Preserve all defined terms in their original English form enclosed in quotation marks."
 ```
 
@@ -208,7 +239,7 @@ Preserve the original meaning and keep the translation stylistically appropriate
 Pass it on the command line:
 
 ```bash
-wormhole contract.docx -t nl \
+./wormhole.sh contract.docx -t nl \
   --instructions "$(cat example-custom-instruction.md)"
 ```
 
@@ -216,80 +247,64 @@ Or paste it directly into the **Custom instructions** field in the GUI before ru
 
 ## Working with Providers
 
-The default OpenAI provider reads `OPENAI_API_KEY` from the environment. The adapter can be extended to support alternate providers while keeping the existing CLI contract intact. Provider debugging can be enabled via the `--debug-provider` flag or either `WORMHOLE_PROVIDER_DEBUG=1` or `WORMHOLE_DEBUG_PROVIDER=1` in the environment.
+Use `-p echo` for a local check. Online providers receive the selected text and your instructions. Keep credentials out of version control. Enabling `--debug-provider`, `WORMHOLE_PROVIDER_DEBUG=1` or `WORMHOLE_DEBUG_PROVIDER=1` can expose document text in logs.
 
 ### Using a subscription instead of an API key
 
-If you already pay for Claude, ChatGPT or GitHub Copilot, Wormhole can translate through the matching agent CLI. The CLI uses the login you already performed, so no API key is needed and usage counts against your subscription.
+Install and sign in to the matching CLI only if you choose that provider. OpenAI and Azure HTTP requests run directly. Account access and usage limits depend on your provider.
 
-| Provider (`-p`) | CLI required | Sign in once with | Subscription used |
-| --- | --- | --- | --- |
-| `claude-code` (alias `claude`) | [Claude Code](https://claude.com/claude-code) (`claude`) | `claude`, then `/login` | Claude Pro / Max / Team |
-| `codex` (alias `chatgpt`) | [Codex CLI](https://developers.openai.com/codex/cli) (`codex`) | `codex login` | ChatGPT Plus / Pro / Business |
-| `copilot` (alias `github-copilot`) | [GitHub Copilot CLI](https://github.com/features/copilot/cli) (`copilot`) | `copilot login` | GitHub Copilot |
+| Provider (`-p`) | CLI required | Sign in once with |
+| --- | --- | --- |
+| `claude-code` (alias `claude`) | [Claude Code](https://claude.com/claude-code) (`claude`) | `claude`, then `/login` |
+| `codex` (alias `chatgpt`) | [Codex CLI](https://developers.openai.com/codex/cli) (`codex`) | `codex login` |
+| `copilot` (alias `github-copilot`) | [GitHub Copilot CLI](https://github.com/features/copilot/cli) (`copilot`) | `copilot login` |
 
-```bash
-uv run python -m wormhole.cli input.docx -t es -p claude-code
-uv run python -m wormhole.cli input.pptx -t fr -p codex
-uv run python -m wormhole.cli input.xlsx -t de -p copilot -m claude-haiku-4.5
+```sh
+./wormhole-rs.sh input.docx -t es -p claude-code
+./wormhole-rs.sh input.pptx -t fr -p codex
+./wormhole-rs.sh input.xlsx -t de -p copilot
 ```
 
-To make one of them the default (also for the GUI), set `LLM_PROVIDER=claude-code`, `codex` or `copilot` in `.env`.
+For Python, use the same arguments with `./wormhole.sh` or `uv run python -m wormhole.cli`. To make an agent the default, set `LLM_PROVIDER` to `claude-code`, `codex` or `copilot`.
 
-How it works and what to expect:
-
-- Each batch is one stateless, non-interactive CLI run (`claude -p`, `codex exec`, `copilot` prompt mode) in an empty temporary directory, with tools disabled or denied. Nothing from your projects is read and no session is saved.
-- Wormhole removes `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` (Claude Code) and `OPENAI_API_KEY` / `CODEX_API_KEY` (Codex) from the CLI's environment, because the CLIs would otherwise bill that API key instead of your subscription. An `OPENAI_API_KEY` in `.env` is therefore safe to keep.
-- Starting a CLI costs a few seconds per batch. For large documents raise the batch size, e.g. `-b 8000`, to make fewer calls.
-- `-m/--model` is passed to the CLI as-is (for example `sonnet`, `gpt-5.2`, `claude-haiku-4.5`); without it the CLI's own default model is used.
-
-Optional environment variables:
+Each batch starts a separate agent process in a temporary directory. A larger `-b` value can reduce the number of launches. Wormhole removes the corresponding Anthropic or OpenAI API credentials from the Claude Code or Codex child process so the CLI can use its signed-in account.
 
 | Variable | Purpose |
 | --- | --- |
-| `WORMHOLE_CLAUDE_MODEL`, `WORMHOLE_CODEX_MODEL`, `WORMHOLE_COPILOT_MODEL` | Default model for that provider when `--model` is not given. |
-| `WORMHOLE_CLAUDE_BIN`, `WORMHOLE_CODEX_BIN`, `WORMHOLE_COPILOT_BIN` | Full path to the CLI when it is not on `PATH` (common when launching the GUI from a desktop shortcut). |
-| `WORMHOLE_AGENT_TIMEOUT` | Seconds to wait for one batch (default `300`). |
+| `WORMHOLE_CLAUDE_MODEL`, `WORMHOLE_CODEX_MODEL`, `WORMHOLE_COPILOT_MODEL` | Default model when `--model` is omitted. |
+| `WORMHOLE_CLAUDE_BIN`, `WORMHOLE_CODEX_BIN`, `WORMHOLE_COPILOT_BIN` | Absolute executable path. For Rust, export it directly or explicitly select a trusted file with `WORMHOLE_ENV_FILE`. |
+| `WORMHOLE_AGENT_TIMEOUT` | Seconds to wait for one batch attempt (default `300`). |
 
 ### OpenAI Responses vs Legacy Completions
 
-Wormhole ships with a single OpenAI adapter that understands two transport modes:
+Use `-p openai` for the Responses API or `-p legacy-openai` for Chat Completions. Both applications support these modes with OpenAI and Azure OpenAI.
 
-- **OpenAI / Azure OpenAI (Responses API)** — the default path, using OpenAI's Responses endpoint (and the Azure equivalent) for JSON-native output.
-- **Legacy OpenAI (Completions API)** — an opt-in fallback for deployments that have not enabled the Responses API yet.
+| Backend | Configuration |
+| --- | --- |
+| OpenAI (default) | Set `OPENAI_API_KEY` and optionally `OPENAI_MODEL`. Use `-m` for a per-run override. |
+| Azure OpenAI | Set `LLM_PROVIDER=azure_openai`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_VERSION` and `AZURE_OPENAI_DEPLOYMENT_NAME`. |
 
-Select the correct backend through environment variables:
-
-- `LLM_PROVIDER=openai` (default) uses `OPENAI_API_KEY`.
-   - Optionally set `OPENAI_MODEL` to override the default model without passing `--model`.
-- `LLM_PROVIDER=azure_openai` switches the same adapter to Azure OpenAI; provide:
-  - `AZURE_OPENAI_API_KEY`
-  - `AZURE_OPENAI_ENDPOINT`
-  - `AZURE_OPENAI_API_VERSION`
-  - `AZURE_OPENAI_DEPLOYMENT_NAME`
-  - `AZURE_OPENAI_EMBEDDING_MODEL`
-
-Usage examples:
-
-```bash
-# Responses API with OpenAI (default provider)
-uv run python -m wormhole.cli input.docx -t es
-
-# Responses API with Azure OpenAI
-LLM_PROVIDER=azure_openai \
-AZURE_OPENAI_API_KEY=... \
-AZURE_OPENAI_ENDPOINT=https://your-endpoint.openai.azure.com \
-AZURE_OPENAI_API_VERSION=2024-12-01-preview \
-AZURE_OPENAI_DEPLOYMENT_NAME=gpt-4o \
-uv run python -m wormhole.cli input.docx -t es
-
-# Chat Completions via the legacy adapter
-uv run python -m wormhole.cli input.docx -t es --provider legacy-openai
+```sh
+./wormhole-rs.sh input.docx -t es -p openai
+./wormhole.sh input.docx -t es -p legacy-openai
 ```
 
-Choose the legacy adapter only when your account cannot access the Responses API; it emits the same JSON contract but leverages the Chat Completions endpoint behind the scenes.
+## Development checks
 
-## 🐧 Development Environment
+Run the checks for the application you changed from the repository root. The Rust suite uses local HTTP and agent stubs. The paid provider test is disabled by default.
+
+```sh
+cargo test --manifest-path rust/Cargo.toml --locked
+cargo test --manifest-path rust/Cargo.toml --locked --no-default-features
+```
+
+```sh
+uv run python -B -m unittest discover -s tests -v
+```
+
+See the [Rust development and packaging guide](rust/README.md#development-and-packaging) for formatting, linting and release builds.
+
+### Optional Pengu development environment
 
 This project uses [Pengu](https://github.com/soyrochus/pengu) — a tool that gives you a persistent Linux environment in a container, instantly available from any operating system.
 
@@ -308,7 +323,7 @@ iwr -useb https://raw.githubusercontent.com/soyrochus/pengu/main/pengu-install.p
 .\pengu.ps1 up; .\pengu.ps1 shell
 ```
 
-Your project files are available at `/workspace` with all dependencies pre-configured. No local setup required.
+The project files are mounted at `/workspace`. The [Dockerfile](Dockerfile) includes basic build tools. For Rust development, install the [Rust toolchain](#install-rust-and-cargo) in the container and use the [CLI-only build](#build-the-cli-only) in a headless session.
 
 ## Principles of Participation
 
