@@ -247,7 +247,7 @@ impl Provider for Remote {
                 "[wormhole][provider-debug] provider.response\n{reply}"
             ))
         }
-        let mut mapping = HashMap::new();
+        let mut entries = Vec::new();
         let data = reply
             .get("translations")
             .unwrap_or(&reply)
@@ -258,16 +258,15 @@ impl Provider for Remote {
             else {
                 bail!("Malformed translation fields")
             };
-            ensure!(
-                segments.iter().any(|s| s.id == id),
-                "Unknown segment ID in response"
-            );
-            ensure!(
-                mapping.insert(id.to_owned(), text.to_owned()).is_none(),
-                "Duplicate segment ID in response"
-            );
+            entries.push((id.to_owned(), text.to_owned()));
         }
-        Ok(mapping)
+        let answers =
+            crate::association::associate(segments.iter().map(|s| s.id.as_str()), entries)?;
+        Ok(segments
+            .iter()
+            .zip(answers)
+            .filter_map(|(s, value)| value.map(|v| (s.id.clone(), v)))
+            .collect())
     }
 }
 fn parse_reply(s: &str) -> Result<Value> {

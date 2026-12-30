@@ -102,7 +102,7 @@ Use trusted working directories. Export executable overrides and custom endpoint
 | PowerPoint | Slide text, grouped shapes, tables and speaker notes. | Chart text, layouts and masters stay unchanged. Check slide fit, notes, images and embedded objects. |
 | Excel | Populated string cells containing letters, including hidden sheets. Repeated eligible labels share a translation. | Direct text comparisons, literal list validation and rich text can protect cells. Review complex formulas, lookups, validation, charts and recalculation. |
 
-Excel checks are conservative and incomplete. If a protected cell shares a string with a translatable cell, only eligible references change. Formula text is preserved. Translation may still affect formulas whose dependencies cannot be inferred. Retain the original and inspect the output in the target application.
+Excel checks are conservative and incomplete. When a shared value changes, Wormhole appends the translated entry and redirects only eligible cells. The original table entries stay in place, which can increase workbook size. Formula text is preserved. Translation may still affect formulas whose dependencies cannot be inferred. Retain the original and inspect the output in the target application.
 
 The engine edits XML ranges and copies unchanged ZIP members. Use ordinary unencrypted, unsigned, macro-free Office Open XML packages with UTF-8 XML. Limits are 50,000 ZIP entries, 128 MiB per XML part and 512 MiB of XML in total.
 
@@ -117,6 +117,8 @@ cargo test --workspace --locked
 cargo test --workspace --locked --no-default-features
 cargo build --workspace --release --locked
 ```
+
+The optional [Verus checks](verification/README.md) cover production code for batching, target ownership, segmentation, reply routing, byte splicing and Excel shared references. Run `./rust/verification/verify.sh` at the repository root on x86-64 Linux after installing the pinned proof toolchain. Ordinary builds and tests require no Verus installation. XML extraction, rendering and package handling still rely on runtime checks and tests.
 
 The crate `wormhole_rs` exports `Options::new`, `translate`, `Interaction` and `Summary`. Use `translate_with` to inject a `providers::Provider`. See `tests/office.rs` for deterministic substitutions. Tests use synthetic documents, loopback HTTP and temporary Rust agent executables.
 

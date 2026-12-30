@@ -404,3 +404,291 @@ fn linked_chart_title_and_embedded_data_remain_intact() {
         ],
     );
 }
+
+// Captured from Wormhole Rust 43eb66d before replacing the grouping loop.
+// Each entry records (wire ID, full text, logical unit index) within its batch.
+#[test]
+fn fv01_preserves_original_provider_batches() {
+    let baseline: Value = serde_json::from_str(include_str!("fixtures/fv01-batches.json")).unwrap();
+    let dir = tempdir().unwrap();
+    for file in ["word.docx", "slides.pptx", "book.xlsx"] {
+        let mut opts = options(dir.path(), file);
+        opts.batch_guidance = 18;
+        let mut fake = Substitute::default();
+        translate_with(&opts, &Silent, &mut fake).unwrap();
+        let actual: Vec<_> = fake
+            .calls
+            .iter()
+            .map(|batch| {
+                batch
+                    .iter()
+                    .map(|s| (&s.id, &s.text, s.unit))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert_eq!(serde_json::json!(actual), baseline[file], "{file}");
+    }
+}
+
+#[test]
+fn fv01_uses_unicode_scalar_counts_and_keeps_segment_ordinals() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("unicode.docx");
+    rewrite(
+        &fixture("word.docx"),
+        &input,
+        "word/document.xml",
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body>
+            <w:p><w:r><w:t>é🙂A猫</w:t></w:r></w:p>
+            <w:p><w:r><w:t>e&#x301;</w:t></w:r></w:p>
+          </w:body>
+        </w:document>"#,
+    );
+    let mut opts = Options::new(input, "es");
+    opts.batch_guidance = 3;
+    let mut fake = Substitute::default();
+    translate_with(&opts, &Silent, &mut fake).unwrap();
+    assert_eq!(
+        serde_json::json!(fake.calls),
+        serde_json::json!([
+            [{"id": "body.p0.r0#seg0", "text": "é🙂A"}],
+            [{"id": "body.p0.r0#seg1", "text": "猫"},
+             {"id": "body.p1.r0#seg0", "text": "e\u{301}"}]
+        ])
+    );
+}
+
+#[test]
+fn fv02_bad_inputs_are_rejected_before_contact() {
+    let dir = tempdir().unwrap();
+    let mut provider = Substitute::default();
+    let src = fixture("book.xlsx");
+    let part = "xl/worksheets/sheet1.xml";
+    for bad in [
+        xml(&src, part).replacen("<v>0</v>", "<v>9</v>", 1),
+        xml(&src, part).replacen("<v>0</v>", "<v>0</v><v>0</v>", 1),
+        xml(&src, part).replacen("r=\"B1\"", "r=\"A1\"", 1),
+    ] {
+        let input = dir.path().join("bad.xlsx");
+        rewrite(&src, &input, part, &bad);
+        assert!(translate_with(&Options::new(input, "es"), &Silent, &mut provider).is_err());
+    }
+    // Give two members the same equal-length name in both local and central headers.
+    let mut bytes = fs::read(&src).unwrap();
+    let name = b"xl/worksheets/sheet2.xml";
+    let at = bytes
+        .windows(name.len())
+        .enumerate()
+        .filter_map(|(i, b)| (b == name).then_some(i))
+        .collect::<Vec<_>>();
+    assert_eq!(at.len(), 2);
+    for i in at {
+        bytes[i + name.len() - 5] = b'1';
+    }
+    let path = dir.path().join("duplicate.xlsx");
+    fs::write(&path, bytes).unwrap();
+    let err = translate_with(&Options::new(path, "es"), &Silent, &mut provider).unwrap_err();
+    assert!(err.to_string().contains("Duplicate ZIP"));
+    assert!(provider.calls.is_empty());
+}
+
+#[test]
+fn fv05_exact_output_bytes_and_fv06_recalculation() {
+    use std::process::Command;
+    for (name, parts) in [
+        (
+            "word.docx",
+            &[
+                "word/document.xml",
+                "word/header1.xml",
+                "word/header2.xml",
+                "word/header3.xml",
+                "word/footer1.xml",
+            ][..],
+        ),
+        (
+            "slides.pptx",
+            &[
+                "ppt/slides/slide1.xml",
+                "ppt/slides/slide2.xml",
+                "ppt/notesSlides/notesSlide1.xml",
+            ][..],
+        ),
+        (
+            "book.xlsx",
+            &[
+                "xl/worksheets/sheet1.xml",
+                "xl/worksheets/sheet2.xml",
+                "xl/sharedStrings.xml",
+            ][..],
+        ),
+    ] {
+        let dir = tempdir().unwrap();
+        let (s, _) = run(name, dir.path());
+        assert_unchanged(&s.input_path, &s.output_path, parts);
+        let independent = std::env::var_os("WORMHOLE_OFFICE_CHECK").is_some();
+        for part in parts {
+            let original = xml(&s.input_path, part);
+            let expected = match *part {
+                "xl/worksheets/sheet1.xml" => original
+                    .replace(r#"<c r="B1" t="s"><v>0</v>"#, r#"<c r="B1" t="s"><v>1</v>"#)
+                    .replace("SRCRepeat", "DSTRepeat")
+                    .replace("SRCResult", "=safe text")
+                    .replace("SRCMerged", "DSTMerged"),
+                "xl/sharedStrings.xml" => original
+                    .replace("uniqueCount=\"1\"", "uniqueCount=\"2\"")
+                    .replace(
+                        "</sst>",
+                        r#"<si><t xml:space="preserve">DSTYes</t></si></sst>"#,
+                    ),
+                _ => original
+                    .replace("SRC", "DST")
+                    .replace("<a:t>DSTSlide ", "<a:t xml:space=\"preserve\">DSTSlide "),
+            };
+            assert_eq!(xml(&s.output_path, part), expected, "{part}");
+            if independent {
+                let read = Command::new("unzip")
+                    .arg("-p")
+                    .arg(&s.output_path)
+                    .arg(part)
+                    .output()
+                    .unwrap();
+                assert!(read.status.success());
+                assert_eq!(read.stdout, expected.as_bytes());
+            }
+        }
+        if independent {
+            // A2 has no cached answer in this fixture. Calc must evaluate it.
+            let (format, output) = match name {
+                "word.docx" => ("txt:Text", "word.txt"),
+                "slides.pptx" => ("pdf", "slides.pdf"),
+                _ => ("csv", "book.csv"),
+            };
+            let profile = reqwest::Url::from_directory_path(dir.path().join("profile")).unwrap();
+            let status = Command::new("libreoffice")
+                .arg("--headless")
+                .arg(format!("-env:UserInstallation={profile}"))
+                .args(["--convert-to", format, "--outdir"])
+                .arg(dir.path())
+                .arg(&s.output_path)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let file = dir.path().join(output);
+            match name {
+                "book.xlsx" => {
+                    let csv = fs::read_to_string(file).unwrap();
+                    let mut lines = csv.lines();
+                    assert!(
+                        lines.next().unwrap().starts_with("SRCYes,DSTYes,SRCNo"),
+                        "{csv}"
+                    );
+                    assert_eq!(lines.next().unwrap().split(',').next(), Some("1"), "{csv}");
+                }
+                "word.docx" => assert!(fs::read_to_string(file).unwrap().contains("DSTLink")),
+                _ => {
+                    let pdf = Command::new("pdftotext")
+                        .arg(file)
+                        .arg("-")
+                        .output()
+                        .unwrap();
+                    assert!(pdf.status.success());
+                    assert!(String::from_utf8_lossy(&pdf.stdout).contains("DSTSecond"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn fv06_protected_last_and_repeated_redirects_across_sheets() {
+    let dir = tempdir().unwrap();
+    let p = dir.path();
+    let mut src = fixture("book.xlsx");
+    for (i,(part,content)) in [
+        ("xl/worksheets/sheet1.xml",r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>0</v></c></row></sheetData></worksheet>"#),
+        ("xl/worksheets/sheet2.xml",r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>0</v></c><c r="C1"><f>IF(B1="SRCYes",1,0)</f><v>1</v></c></row></sheetData></worksheet>"#),
+        ("xl/sharedStrings.xml",r#"<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="4" uniqueCount="1"><si><t>SRCYes</t></si></sst>"#),
+    ].into_iter().enumerate() {
+        let next = p.join(format!("tmp{i}.xlsx"));
+        rewrite(&src,&next,part,content);
+        src = next;
+    }
+    let mut opts = Options::new(&src, "es");
+    opts.non_interactive = true;
+    let s = translate_with(&opts, &Silent, &mut Substitute::default()).unwrap();
+    assert_eq!(
+        (
+            s.total_units,
+            s.coverage.eligible_locations,
+            s.coverage.protected.len()
+        ),
+        (1, 3, 1)
+    );
+    let out = s.output_path;
+    assert_eq!(
+        xml(&out, "xl/worksheets/sheet1.xml")
+            .matches("<v>1</v>")
+            .count(),
+        2
+    );
+    assert_eq!(
+        xml(&out, "xl/worksheets/sheet2.xml"),
+        xml(&src, "xl/worksheets/sheet2.xml").replacen("<v>0</v>", "<v>1</v>", 1)
+    );
+    let table = xml(&out, "xl/sharedStrings.xml");
+    assert_eq!(table.matches("DSTYes").count(), 1);
+    assert!(table.contains(r#"count="4" uniqueCount="2""#));
+}
+
+#[test]
+fn fv06_skips_and_utf16_limit_are_atomic() {
+    struct Answer(Option<String>);
+    impl Provider for Answer {
+        fn name(&self) -> &str {
+            "fixture"
+        }
+        fn translate(
+            &mut self,
+            segments: &[Segment],
+            _: &Options,
+            _: &dyn Interaction,
+        ) -> anyhow::Result<Translations> {
+            Ok(segments
+                .iter()
+                .filter_map(|s| {
+                    let reply = if s.text == "SRCYes" || s.text == "SRCRepeat" {
+                        self.0.clone()?
+                    } else {
+                        s.text.clone()
+                    };
+                    Some((s.id.clone(), reply))
+                })
+                .collect())
+        }
+    }
+    for value in [
+        None,
+        Some("🙂".repeat(16384)),
+        Some(format!("={}", "🙂".repeat(16383))),
+    ] {
+        let dir = tempdir().unwrap();
+        let opts = options(dir.path(), "book.xlsx");
+        let s = translate_with(&opts, &Silent, &mut Answer(value.clone())).unwrap();
+        if value.as_ref().is_some_and(|s| s.starts_with('=')) {
+            assert_eq!(s.skipped_units, 0);
+            let label = value.unwrap();
+            for part in [
+                "xl/worksheets/sheet1.xml",
+                "xl/worksheets/sheet2.xml",
+                "xl/sharedStrings.xml",
+            ] {
+                assert!(xml(&s.output_path, part).contains(&format!(">{label}</t>")));
+            }
+        } else {
+            assert_eq!((s.translated_units, s.skipped_units), (3, 2));
+            assert_unchanged(&s.input_path, &s.output_path, &[]);
+        }
+    }
+}

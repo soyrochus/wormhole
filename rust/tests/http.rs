@@ -189,6 +189,8 @@ fn malformed_duplicate_and_unexpected_ids() {
     for payload in [
         json!("invalid JSON"),
         json!([{"id":"unknown","translated":"x"}]),
+        json!([{"id":"x","translated":7}]),
+        json!([{"id":"x","translated":"valid"},{"id":"x"}]),
         json!([{"id":"x","translated":"a"},{"id":"x","translated":"b"}]),
     ] {
         let server = Server::http("127.0.0.1:0").unwrap();

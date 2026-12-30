@@ -1,8 +1,11 @@
 use crate::{
-    Aborted, Coverage, Decision, Interaction, Options, Question, Segment, batches, derive_output,
-    expand,
-    office::{self, Changes, Package},
+    Aborted, Coverage, Decision, Interaction, Options, Question, Segment,
+    association::associate,
+    derive_output, expand,
+    office::{self, Package},
     providers::{self, Provider, Settings},
+    routing,
+    segment::try_batches,
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::{
@@ -148,12 +151,14 @@ impl Policy {
         provider: &mut dyn Provider,
         opts: &Options,
         io: &dyn Interaction,
-    ) -> Result<providers::Translations> {
+    ) -> Result<Vec<Option<String>>> {
         let mut attempt = 0;
         loop {
             io.check()?;
             self.attempts += 1;
-            let response = provider.translate(segments, opts, io);
+            let response = provider
+                .translate(segments, opts, io)
+                .and_then(|map| associate(segments.iter().map(|s| s.id.as_str()), map));
             io.check()?;
             match response {
                 Ok(map) => return Ok(map),
@@ -176,7 +181,7 @@ impl Policy {
                     if action == Decision::Retry {
                         attempt = 0
                     } else {
-                        return Ok(providers::Translations::new());
+                        return Ok(vec![None; segments.len()]);
                     }
                 }
             }
@@ -190,15 +195,16 @@ impl Policy {
         provider: &mut dyn Provider,
         opts: &Options,
         io: &dyn Interaction,
-        buffers: &mut [Option<String>],
+        buffers: &mut [Vec<Option<Vec<u8>>>],
     ) -> Result<()> {
         let previous = self.errors.len();
-        let mut mapping = self.request(idx, batch, provider, opts, io)?;
-        let failed = mapping.is_empty() && self.errors.len() > previous;
-        for seg in batch {
+        let answers = self.request(idx, batch, provider, opts, io)?;
+        let failed = self.errors.len() > previous;
+        ensure!(answers.len() == batch.len(), "Incomplete routing plan");
+        for (seg, first) in batch.iter().zip(answers) {
             io.check()?;
-            let mut value = mapping.remove(&seg.id);
-            if !failed && value.is_none() {
+            let mut retry = None;
+            if !failed && first.is_none() {
                 let decision = self.error(
                     Category::Translation,
                     format!("Translation missing for {}.", seg.id),
@@ -206,18 +212,17 @@ impl Policy {
                     io,
                 )?;
                 if decision == Decision::Retry {
-                    value = self
+                    retry = self
                         .request(idx, std::slice::from_ref(seg), provider, opts, io)?
-                        .remove(&seg.id);
+                        .pop()
+                        .flatten();
                 }
             }
-            if let Some(text) = value {
-                if let Some(buffer) = &mut buffers[seg.unit] {
-                    buffer.push_str(&text)
-                }
-            } else {
-                buffers[seg.unit] = None;
-            }
+            // Each occurrence is committed once, after any retry, in request order.
+            buffers
+                .get_mut(seg.unit)
+                .context("Unknown segment owner")?
+                .push(routing::settle(first, retry).map(String::into_bytes));
         }
         if previous == self.errors.len() {
             self.success()
@@ -324,9 +329,9 @@ fn run(opts: &Options, io: &dyn Interaction, custom: Option<&mut dyn Provider>) 
             return Err(Aborted("Workbook translation cancelled before provider requests.").into());
         }
     }
-    let groups = batches(&plan.units, opts.batch_guidance);
+    let groups = try_batches(plan.units(), opts.batch_guidance)?;
     let total_segments = groups.iter().map(Vec::len).sum();
-    let total_units = plan.units.len();
+    let total_units = plan.units().len();
     stage("Segmentation");
     if opts.verbose {
         io.info(&format!(
@@ -350,7 +355,7 @@ fn run(opts: &Options, io: &dyn Interaction, custom: Option<&mut dyn Provider>) 
     fs::create_dir_all(parent)?;
     // Detect permissions issues before the first billable attempt.
     drop(tempfile::NamedTempFile::new_in(parent).context("Cannot write to the output directory")?);
-    let mut buffers = vec![Some(String::new()); total_units];
+    let mut buffers = vec![Vec::new(); total_units];
     let mut policy = Policy::default();
     io.progress(0, groups.len());
     for (i, batch) in groups.iter().enumerate() {
@@ -365,21 +370,22 @@ fn run(opts: &Options, io: &dyn Interaction, custom: Option<&mut dyn Provider>) 
         io.progress(i + 1, groups.len());
     }
     stage("Provider and retries");
-    let mut translated = 0;
-    let mut changes = Changes::new();
     for (i, buffer) in buffers.into_iter().enumerate() {
         io.check()?;
-        let Some(text) = buffer else { continue };
+        ensure!(!buffer.is_empty(), "Missing unit segments");
+        let Some(bytes) = routing::assemble(&buffer) else {
+            continue;
+        };
+        let text = String::from_utf8(bytes)?;
         let mut retried = false;
         loop {
-            match plan.insert(i, &text, &mut changes) {
+            match plan.insert(i, &text) {
                 Ok(()) => {
-                    translated += 1;
                     policy.success();
                     break;
                 }
                 Err(e) => {
-                    let msg = format!("Could not reinsert {} ({e}).", plan.units[i].location);
+                    let msg = format!("Could not reinsert {} ({e}).", plan.units()[i].location);
                     if policy.error(Category::Reinsertion, msg, opts, io)? != Decision::Retry
                         || retried
                     {
@@ -390,7 +396,8 @@ fn run(opts: &Options, io: &dyn Interaction, custom: Option<&mut dyn Provider>) 
             }
         }
     }
-    plan.finish(&mut changes);
+    let (changes, accepted, coverage) = plan.finish(io)?;
+    let (translated, skipped) = routing::tally(&accepted);
     stage("Reinsertion");
     io.info("Saving and verifying the document…");
     package.save(&output, &format, opts.force, changes, io)?;
@@ -401,7 +408,7 @@ fn run(opts: &Options, io: &dyn Interaction, custom: Option<&mut dyn Provider>) 
         document_type: format,
         total_units,
         translated_units: translated,
-        skipped_units: total_units - translated,
+        skipped_units: skipped,
         total_segments,
         total_batches: groups.len(),
         total_errors: policy.errors.len(),
@@ -419,7 +426,7 @@ fn run(opts: &Options, io: &dyn Interaction, custom: Option<&mut dyn Provider>) 
         target_language: opts.target_language.clone().unwrap_or_default(),
         source_language: opts.source_language.clone(),
         elapsed_seconds: start.elapsed().as_secs_f64(),
-        coverage: plan.coverage,
+        coverage,
     })
 }
 

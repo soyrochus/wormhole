@@ -1,0 +1,66 @@
+{
+  "verus": "0.2026.11.29.f823b28",
+  "commit": "f823b28ad5034dfc7cd88674241558cf543682e0",
+  "sha256": "1cb9ec46bb68674a46697f1abb50b2471eda7bd91604cc5fca616821678acb16",
+  "rust": "1.100.0-x86_64-unknown-linux-gnu",
+  "z3": "4.16.0",
+  "vstd_vir_sha256": "54031a837a298bdb1e9186b8b303435f13d7af2049ceef9c2bdbb7a2764db47b",
+  "proofs": {
+    "fv01": {
+      "verified": 10,
+      "targets": [
+        "fv01::budget",
+        "fv01::flatten",
+        "fv01::greedy",
+        "fv01::lossless",
+        "fv01::occurrences",
+        "fv01::partition",
+        "fv01::planner::batch_end",
+        "fv01::planner::plan",
+        "fv01::planner::valid_input",
+        "fv01::valid",
+        "fv01::weight"
+      ]
+    },
+    "document": {
+      "verified": 31,
+      "targets": [
+        "document::isolation::allowed",
+        "document::isolation::isolated",
+        "document::isolation::project",
+        "document::isolation::resolves",
+        "document::isolation::selection",
+        "document::ownership::disjoint",
+        "document::ownership::exclusive",
+        "document::pieces::decimal",
+        "document::pieces::digits_ok",
+        "document::pieces::distinct",
+        "document::pieces::encode",
+        "document::pieces::index",
+        "document::pieces::injective",
+        "document::pieces::join",
+        "document::pieces::keyed",
+        "document::pieces::plain",
+        "document::pieces::spans",
+        "document::pieces::value_bound",
+        "document::pieces::wire",
+        "document::routing::align",
+        "document::routing::aligned",
+        "document::routing::assemble",
+        "document::routing::complete",
+        "document::routing::concat",
+        "document::routing::count",
+        "document::routing::independent",
+        "document::routing::settle",
+        "document::routing::tally",
+        "document::routing::unique",
+        "document::splice::copy",
+        "document::splice::cursor",
+        "document::splice::ordered",
+        "document::splice::prefix",
+        "document::splice::prefix_bound",
+        "document::splice::write"
+      ]
+    }
+  }
+}

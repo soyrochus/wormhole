@@ -185,3 +185,98 @@ fn preflight_abort_sends_nothing() {
     assert_eq!(fake.calls, 0);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn fv04_retry_only_the_missing_occurrence() {
+    struct Partial(usize);
+    impl Provider for Partial {
+        fn name(&self) -> &str {
+            "partial"
+        }
+        fn translate(
+            &mut self,
+            segments: &[Segment],
+            _: &Options,
+            _: &dyn Interaction,
+        ) -> Result<Translations> {
+            self.0 += 1;
+            let mut replies = Translations::new();
+            if self.0 == 1 {
+                assert_eq!(segments.len(), 4);
+                replies.insert(segments[3].id.clone(), "end".into());
+            } else {
+                assert_eq!(self.0, 2);
+                assert_eq!(segments.len(), 1);
+                assert_eq!(segments[0].id, "body.p2.r0#seg0");
+                replies.insert(segments[0].id.clone(), "start ".into());
+            }
+            Ok(replies)
+        }
+    }
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("partial.docx");
+    rewrite(
+        &fixture("word.docx"),
+        &input,
+        "word/document.xml",
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p><w:p><w:r><w:t>three. four.</w:t></w:r></w:p></w:body></w:document>"#,
+    );
+    let s = translate_with(
+        &Options::new(&input, "es"),
+        &Harness::new(Decision::Retry),
+        &mut Partial(0),
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            s.attempts,
+            s.total_errors,
+            s.translated_units,
+            s.skipped_units
+        ),
+        (2, 3, 1, 2)
+    );
+    assert_eq!(
+        xml(&s.output_path, "word/document.xml"),
+        xml(&input, "word/document.xml").replace("three. four.", "start end")
+    );
+}
+
+#[test]
+fn fv04_failed_map_is_discarded_and_missing_middle_skips_whole_unit() {
+    struct Map(bool);
+    impl Provider for Map {
+        fn name(&self) -> &str {
+            "map"
+        }
+        fn translate(
+            &mut self,
+            segments: &[Segment],
+            _: &Options,
+            _: &dyn Interaction,
+        ) -> Result<Translations> {
+            let mut map: Translations = segments
+                .iter()
+                .filter(|s| !s.id.ends_with("#seg1"))
+                .map(|s| (s.id.clone(), "new".to_owned()))
+                .collect();
+            if !self.0 {
+                self.0 = true;
+                map.insert("not-in-this-request".into(), "bad".into());
+            }
+            Ok(map)
+        }
+    }
+    let dir = tempdir().unwrap();
+    let src = simple(dir.path());
+    let mut opts = Options::new(&src, "es");
+    opts.batch_guidance = 3;
+    let io = Harness::new(Decision::Continue);
+    let result = translate_with(&opts, &io, &mut Map(false)).unwrap();
+    assert_eq!(
+        (result.total_batches, result.attempts, result.skipped_units),
+        (3, 4, 1)
+    );
+    assert_eq!(*io.waits.borrow(), vec![1]);
+    assert_unchanged(&src, &result.output_path, &[]);
+}

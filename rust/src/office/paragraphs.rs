@@ -331,7 +331,9 @@ pub(super) fn slides(pkg: &Package, plan: &mut Plan, io: &dyn Interaction) -> Re
             io,
         }
         .visit(plan, tree, &format!("slide{i}"))?;
-        for (kind, name) in pkg.links(path)?.into_values() {
+        let mut links: Vec<_> = pkg.links(path)?.into_values().collect();
+        links.sort();
+        for (kind, name) in links {
             if kind == "notesSlide" && seen.insert(name.clone()) {
                 notes.push((i, name))
             }

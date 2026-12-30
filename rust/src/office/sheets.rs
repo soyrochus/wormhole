@@ -1,7 +1,7 @@
 use super::{
-    Changes, Edit, Plan, Slot, Targets, Unit, children, escape,
+    Changes, Plan, Role, Slot, Targets, Unit, children,
+    isolation::{self, Reference},
     package::{Package, rid},
-    replace,
 };
 use crate::Interaction;
 use anyhow::{Context, Result, ensure};
@@ -9,134 +9,162 @@ use regex::Regex;
 use roxmltree::Node;
 use std::{
     collections::{HashMap, HashSet},
-    ops::Range,
     sync::LazyLock,
 };
 
 #[derive(Debug)]
 pub(super) enum Cell {
     Inline(Slot),
+    Stored(Slot),
     Shared(usize, Slot),
 }
 
 struct Label {
     text: String,
-    simple: Option<Slot>,
+    simple: bool,
 }
 
-fn label(part: usize, n: Node<'_, '_>) -> Label {
+fn label(n: Node<'_, '_>) -> Label {
     let nodes = children(n, "t").collect::<Vec<_>>();
     if nodes.len() == 1 && children(n, "r").next().is_none() {
         return Label {
             text: nodes[0].text().unwrap_or("").into(),
-            simple: Some(Slot::new(part, nodes[0])),
+            simple: nodes[0].children().all(|n| n.is_text()),
         };
     }
     let text = children(n, "r")
         .flat_map(|run| children(run, "t"))
         .filter_map(|t| t.text())
         .collect();
-    Label { text, simple: None }
+    Label {
+        text,
+        simple: false,
+    }
+}
+
+pub(super) struct Additions {
+    pub base: usize,
+    pub total: usize,
+    pub values: Vec<String>,
 }
 
 pub(super) struct Shared {
     part: usize,
     labels: Vec<Label>,
-    // Entries referenced by excluded cells must never be edited in place.
-    protected: HashSet<usize>,
-    edited: HashSet<usize>,
+    refs: Vec<Reference>,
+    destinations: Vec<(usize, Slot)>,
     added: HashMap<String, usize>,
-    additions: String,
-    prefix: String,
-    end: usize,
-    unique_count: Option<Range<usize>>,
+    values: Vec<String>,
 }
+
+impl Cell {
+    pub(super) fn target<'a>(
+        &'a self,
+        table: Option<&Shared>,
+        text: &str,
+    ) -> Result<(&'a Slot, Role)> {
+        Ok(match self {
+            Self::Inline(slot) => (slot, Role::Inline),
+            Self::Stored(slot) => (slot, Role::Stored),
+            Self::Shared(key, slot) => {
+                let table = table.context("Missing shared string table")?;
+                let r = table.refs.get(*key).context("Unknown shared reference")?;
+                let label = table
+                    .labels
+                    .get(r.original)
+                    .context("Unknown shared label")?;
+                ensure!(
+                    !r.protected && label.simple && label.text == text,
+                    "Ineligible shared reference"
+                );
+                (slot, Role::Shared)
+            }
+        })
+    }
+}
+
 impl Shared {
     fn read(pkg: &Package, path: &str) -> Result<Self> {
         let (part, xml) = pkg.part(path)?;
         let root = xml.root_element();
         ensure!(root.has_tag_name("sst"), "Invalid shared string table");
-        let labels = children(root, "si")
-            .map(|n| label(part, n))
-            .collect::<Vec<_>>();
-        let mut end = root.range().start;
-        if let Some(last) = children(root, "si").last() {
-            end = last.range().end
+        let labels: Vec<_> = children(root, "si").map(label).collect();
+        if let Some(count) = root.attribute_node("uniqueCount") {
+            ensure!(
+                xml.input_text().get(count.range_value()) == Some(count.value())
+                    && count.value().parse::<usize>()? == labels.len(),
+                "Inconsistent shared string count"
+            );
         }
-        let prefix = root
-            .tag_name()
-            .namespace()
-            .and_then(|ns| root.lookup_prefix(ns))
-            .map(|p| format!("{p}:"))
-            .unwrap_or_default();
-        let unique_count = root.attribute_node("uniqueCount").map(|a| a.range_value());
         Ok(Self {
             part,
             labels,
-            protected: HashSet::new(),
-            edited: HashSet::new(),
+            refs: Vec::new(),
+            destinations: Vec::new(),
             added: HashMap::new(),
-            additions: String::new(),
-            prefix,
-            end,
-            unique_count,
+            values: Vec::new(),
         })
     }
-    fn add(&mut self, text: &str) -> usize {
-        if let Some(i) = self.added.get(text) {
-            return *i;
-        }
-        let index = self.labels.len() + self.added.len();
-        self.added.insert(text.to_string(), index);
-        let p = &self.prefix;
-        self.additions.push_str(&format!(
-            "<{p}si><{p}t xml:space=\"preserve\">{}</{p}t></{p}si>",
-            escape(text)
-        ));
-        index
+
+    pub(super) fn validate(&self) -> Result<()> {
+        isolation::project(self.labels.len(), 0, &self.refs)
+            .context("Invalid original references")?;
+        Ok(())
     }
-    pub(super) fn finish(self, changes: &mut Changes) {
-        if self.added.is_empty() {
-            return;
+
+    fn redirect(&mut self, key: usize, slot: Slot, value: &str) -> Result<()> {
+        let r = self.refs.get_mut(key).context("Unknown shared reference")?;
+        ensure!(
+            !r.protected && r.replacement.is_none(),
+            "Conflicting shared reference"
+        );
+        let offset = *self.added.entry(value.to_owned()).or_insert_with(|| {
+            let index = self.values.len();
+            self.values.push(value.to_owned());
+            index
+        });
+        r.replacement = Some(offset);
+        self.destinations.push((key, slot));
+        Ok(())
+    }
+
+    pub(super) fn finish(self, changes: &mut Changes) -> Result<()> {
+        if self.values.is_empty() {
+            return Ok(());
         }
-        let part = changes.entry(self.part).or_default();
-        part.push((self.end..self.end, Edit::Raw(self.additions)));
-        if let Some(count) = self.unique_count {
-            part.push((
-                count,
-                Edit::Raw((self.labels.len() + self.added.len()).to_string()),
-            ));
+        let base = self.labels.len();
+        let (total, indices) = isolation::project(base, self.values.len(), &self.refs)
+            .context("Invalid shared string updates")?;
+        for (key, slot) in self.destinations {
+            changes.replace(slot, indices[key].to_string());
         }
+        let part = changes.parts.entry(self.part).or_default();
+        ensure!(
+            part.text.is_empty() && part.additions.is_none(),
+            "Conflicting table updates"
+        );
+        part.additions = Some(Additions {
+            base,
+            total,
+            values: self.values,
+        });
+        Ok(())
     }
 }
 
 pub(super) fn insert(
-    cells: &[Cell],
+    cells: Vec<Cell>,
     table: &mut Option<Shared>,
     text: &str,
     changes: &mut Changes,
 ) -> Result<()> {
-    ensure!(
-        text.encode_utf16().count() <= 32767,
-        "Excel cell exceeds its text limit"
-    );
     for cell in cells {
         match cell {
-            Cell::Inline(slot) => replace(changes, slot, text.into()),
-            Cell::Shared(index, slot) => {
-                // Targets were validated when collecting the cells.
-                let strings = table.as_mut().expect("checked shared string table");
-                if strings.protected.contains(index) {
-                    let new = strings.add(text);
-                    replace(changes, slot, new.to_string());
-                } else if strings.edited.insert(*index) {
-                    let target = strings.labels[*index]
-                        .simple
-                        .as_ref()
-                        .expect("simple shared text");
-                    replace(changes, target, text.into());
-                }
-            }
+            Cell::Inline(slot) | Cell::Stored(slot) => changes.replace(slot, text.into()),
+            Cell::Shared(key, slot) => table
+                .as_mut()
+                .context("Missing shared strings")?
+                .redirect(key, slot, text)?,
         }
     }
     Ok(())
@@ -314,13 +342,15 @@ pub(super) fn workbook(pkg: &Package, plan: &mut Plan, io: &dyn Interaction) -> 
             plan.coverage.unsupported.push(format!("{kind} retained"));
             continue;
         }
-        if !seen.insert(path) {
-            continue;
-        }
+        ensure!(seen.insert(path), "Ambiguous worksheet relationship");
         let name = sheet
             .attribute("name")
             .context("Missing worksheet name")?
             .to_lowercase();
+        ensure!(
+            !sheets.iter().any(|(s, _, _)| s == &name),
+            "Duplicate worksheet name"
+        );
         let (part, doc) = pkg.part(path)?;
         let root = doc.root_element();
         ensure!(root.has_tag_name("worksheet"), "Invalid worksheet");
@@ -348,6 +378,10 @@ pub(super) fn workbook(pkg: &Package, plan: &mut Plan, io: &dyn Interaction) -> 
                     Some(s) => Address::parse(s).context("Invalid Excel cell address")?,
                     None => Address(row_number, col + 1),
                 };
+                ensure!(
+                    address.0 == row_number && address.1 <= 16384,
+                    "Inconsistent worksheet coordinates"
+                );
                 col = address.1;
                 stored.push((address, cell));
             }
@@ -360,38 +394,69 @@ pub(super) fn workbook(pkg: &Package, plan: &mut Plan, io: &dyn Interaction) -> 
         for (addr, cell) in stored {
             io.check()?;
             let ty = cell.attribute("t").unwrap_or("");
-            if children(cell, "f").next().is_some() {
+            let formula = children(cell, "f").next().is_some();
+            if formula && ty != "s" {
                 continue;
+            }
+            if matches!(ty, "inlineStr" | "str" | "s") {
+                ensure!(
+                    children(cell, "v")
+                        .chain(children(cell, "is"))
+                        .nth(1)
+                        .is_none(),
+                    "Ambiguous cell value"
+                );
             }
             let (text, target, index) = match ty {
                 "inlineStr" => {
                     let Some(v) = children(cell, "is").next() else {
                         continue;
                     };
-                    let value = label(part, v);
-                    (value.text, value.simple.map(Cell::Inline), None)
+                    let value = label(v);
+                    let target = if value.simple {
+                        Some(Cell::Inline(Slot::new(
+                            part,
+                            children(v, "t").next().context("Missing inline text")?,
+                        )))
+                    } else {
+                        None
+                    };
+                    (value.text, target, None)
                 }
                 "s" => {
-                    let Some(v) = children(cell, "v").next() else {
-                        continue;
-                    };
-                    let i = v
+                    let v = children(cell, "v")
+                        .next()
+                        .context("Missing shared string index")?;
+                    ensure!(
+                        v.children().all(|n| n.is_text()),
+                        "Invalid shared reference"
+                    );
+                    let original = v
                         .text()
                         .unwrap_or("")
                         .trim()
                         .parse::<usize>()
                         .context("Invalid shared string index")?;
-                    let label = shared
-                        .as_ref()
-                        .and_then(|s| s.labels.get(i))
+                    let table = shared.as_mut().context("Missing shared string table")?;
+                    let label = table
+                        .labels
+                        .get(original)
                         .context("Shared string index out of bounds")?;
+                    let key = table.refs.len();
+                    // Include skipped and formula cells. Only explicitly eligible
+                    // occurrences are released after the workbook-wide guard.
+                    table.refs.push(Reference {
+                        original,
+                        protected: true,
+                        replacement: None,
+                    });
+                    if formula {
+                        continue;
+                    }
                     (
                         label.text.clone(),
-                        label
-                            .simple
-                            .as_ref()
-                            .map(|_| Cell::Shared(i, Slot::new(part, v))),
-                        Some(i),
+                        label.simple.then(|| Cell::Shared(key, Slot::new(part, v))),
+                        Some(key),
                     )
                 }
                 "str" => {
@@ -400,7 +465,7 @@ pub(super) fn workbook(pkg: &Package, plan: &mut Plan, io: &dyn Interaction) -> 
                     };
                     (
                         v.text().unwrap_or("").into(),
-                        Some(Cell::Inline(Slot::new(part, v))),
+                        Some(Cell::Stored(Slot::new(part, v))),
                         None,
                     )
                 }
@@ -416,11 +481,11 @@ pub(super) fn workbook(pkg: &Package, plan: &mut Plan, io: &dyn Interaction) -> 
                 guard.reason(&sheet, addr)
             };
             if let Some(reason) = reason {
-                if let (Some(i), Some(s)) = (index, &mut shared) {
-                    s.protected.insert(i);
-                }
                 plan.coverage.protected.push(format!("{id}: {reason}"));
             } else if let Some(target) = target {
+                if let (Some(i), Some(s)) = (index, &mut shared) {
+                    s.refs[i].protected = false;
+                }
                 accept(plan, &mut groups, id, text, target);
             }
         }

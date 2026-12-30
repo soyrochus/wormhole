@@ -1,18 +1,20 @@
 //! Package relationships, bounded input validation and atomic output publication.
-use super::{Changes, apply};
+use super::{Changes, render::apply};
 use crate::Interaction;
 use anyhow::{Context, Result, bail, ensure};
 use roxmltree::{Document, Node};
+use std::sync::Arc;
 use std::{
     collections::HashMap,
     fs::File,
-    io::{Read, Write},
+    io::{BufReader, Read, Seek, SeekFrom, Write},
     path::Path,
 };
 use tempfile::NamedTempFile;
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 pub struct Package {
+    pub(super) snapshot: Arc<()>,
     zip: ZipArchive<File>,
     pub names: HashMap<String, usize>,
     xml: HashMap<usize, String>,
@@ -56,12 +58,32 @@ fn resolve(base: &str, target: &str) -> Result<String> {
     Ok(parts.join("/"))
 }
 
+// zip 2.x builds an index keyed by name, so checking by_index alone can
+// miss duplicate members. Count the central records before trusting the index.
+fn check_directory(file: File, start: u64, count: usize) -> Result<()> {
+    let mut reader = BufReader::new(file);
+    reader.seek(SeekFrom::Start(start))?;
+    let mut header = [0u8; 46];
+    for _ in 0..count {
+        reader.read_exact(&mut header)?;
+        ensure!(&header[..4] == b"PK\x01\x02", "Invalid ZIP directory");
+        let length =
+            |offset: usize| i64::from(u16::from_le_bytes([header[offset], header[offset + 1]]));
+        reader.seek_relative(length(28) + length(30) + length(32))?;
+    }
+    reader.read_exact(&mut header[..4])?;
+    ensure!(&header[..4] != b"PK\x01\x02", "Duplicate ZIP path");
+    Ok(())
+}
+
 const MAX_PART: u64 = 128 * 1024 * 1024;
 const MAX_XML: u64 = 512 * 1024 * 1024;
 impl Package {
     pub fn open(file: File, format: &str, io: &dyn Interaction) -> Result<Self> {
+        let directory = file.try_clone()?;
         let mut zip = ZipArchive::new(file).context("Invalid or encrypted Office package")?;
         ensure!(zip.len() <= 50000, "Too many ZIP members");
+        check_directory(directory, zip.central_directory_start(), zip.len())?;
         let mut names = HashMap::new();
         let mut xml = HashMap::new();
         let mut total = 0;
@@ -101,6 +123,7 @@ impl Package {
             }
         }
         let mut package = Self {
+            snapshot: Arc::new(()),
             zip,
             names,
             xml,
@@ -135,6 +158,13 @@ impl Package {
         package.part(&main)?;
         package.main = main;
         Ok(package)
+    }
+
+    pub(super) fn original(&self, part: usize) -> Result<&str> {
+        self.xml
+            .get(&part)
+            .map(String::as_str)
+            .context("Unknown XML part")
     }
 
     pub fn part(&self, path: &str) -> Result<(usize, Document<'_>)> {
@@ -196,6 +226,10 @@ impl Package {
         io: &dyn Interaction,
     ) -> Result<()> {
         io.check()?;
+        ensure!(
+            Arc::ptr_eq(&changes.snapshot, &self.snapshot),
+            "Stale edit plan"
+        );
         let parent = path.parent().context("Invalid output path")?;
         let mut temp =
             NamedTempFile::new_in(parent).context("Cannot stage output beside destination")?;
@@ -203,9 +237,9 @@ impl Package {
         for i in 0..self.zip.len() {
             io.check()?;
             let original = self.zip.by_index(i)?;
-            if let Some(edits) = changes.remove(&i) {
+            if let Some(edits) = changes.parts.remove(&i) {
                 let text = self.xml.get_mut(&i).context("Expected editable XML")?;
-                let updated = apply(text, edits, io)?;
+                let updated = apply(i, text, edits, io)?;
                 Document::parse(&updated).map_err(|_| anyhow::anyhow!("Invalid translated XML"))?;
                 writer.start_file(
                     original.name(),
@@ -217,7 +251,7 @@ impl Package {
                 writer.raw_copy_file(original)?;
             }
         }
-        ensure!(changes.is_empty(), "Unused package edits");
+        ensure!(changes.parts.is_empty(), "Unused package edits");
         writer.finish()?.sync_all()?;
         io.check()?;
         let saved =

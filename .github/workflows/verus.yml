@@ -1,0 +1,42 @@
+name: Wormhole Rust verification
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "rust/**"
+      - "specs/formal-verification-spec.md"
+      - ".github/workflows/verus.yml"
+  push:
+    paths:
+      - "rust/**"
+      - "specs/formal-verification-spec.md"
+      - ".github/workflows/verus.yml"
+permissions:
+  contents: read
+jobs:
+  verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned proof toolchain
+        run: rustup toolchain install "$(jq -r .rust rust/verification/toolchain.json)" --profile minimal
+      - name: Check FV-01 through FV-06 and nine mutations
+        run: ./rust/verification/verify.sh
+      - name: Run production adapter and compatibility tests
+        run: cargo test --manifest-path rust/Cargo.toml --locked --no-default-features
+      - name: Check synthetic documents with LibreOffice
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-impress libreoffice-calc poppler-utils unzip
+          WORMHOLE_OFFICE_CHECK=1 cargo test --manifest-path rust/Cargo.toml --locked --no-default-features --test office fv05_exact_output_bytes_and_fv06_recalculation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-${{ github.sha }}
+          path: |
+            rust/target/verification/
+            rust/verification/README.md
+          if-no-files-found: error

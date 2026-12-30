@@ -35,3 +35,7 @@ debug = 0
 
 [profile.release]
 strip = true
+
+# Verus enables this only when checking the standalone proof harness.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }

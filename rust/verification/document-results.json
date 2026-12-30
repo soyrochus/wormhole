@@ -1,0 +1,281 @@
+{
+  "baseline": "43eb66d9cbc13692f5eb57341359ccbb6ff40401",
+  "scope": "FV-01 through FV-06 on production cores. See README.md for adapter checks and assumptions.",
+  "verified_worktree_sha256": {
+    "verification/fv01.rs": "6ab7be9eea50ceb01e732089127b737e9757df3c9401923bed0ef4e5e95db738",
+    "verification/document.rs": "9be9f1a5e253c9e9a40261feb77e49c380cb149c56f0e813c00fe2ef2c99ca49",
+    "src/association.rs": "a899ee0b610d072422491ec3712615db90829053b10342d9c85b6b09c66b1373",
+    "src/desktop.rs": "1b740b4b8c547da772216547aa88cf91946cae3c262a3615fa0b14d8651ef4d3",
+    "src/lib.rs": "9088d562cc47aab9131132f308dce34cdd5c195cd31823673aec920881e401f0",
+    "src/main.rs": "189495f20ec0644821628dd40af11e3f5fd2c119e105f23d075798f6dd86f26e",
+    "src/routing.rs": "2492a8e7c5783b2f3db4dbbad983c45231f5c08a989a1d9c605efe83c3f094af",
+    "src/runner.rs": "8465e652d0fb2ece0c689ab19a9dfb96c28c86f55370dfad681e09846b15ee38",
+    "src/segment.rs": "55d1b4d144f2e16975e6b9fb1cf5cae1a42ed695ed2572e8169e02b2911a6d07",
+    "src/office/isolation.rs": "ce6abb6473d51c61f5904ff86255ce5a1d81207c08c537f9afb4adc0956e39d7",
+    "src/office/mod.rs": "82bf94aeae53991a659b3188de1e2ece08a9ed0c79b990b76a43462c6056cd7b",
+    "src/office/ownership.rs": "bb6de21ebb5d6394003fdb5d8939425877fca6dbd55fa14c58aba9ab27142cf2",
+    "src/office/package.rs": "835ebbca2faaa5271eff7698be86301940977650a6635d60460a889c8dd69726",
+    "src/office/paragraphs.rs": "8c5a30f49e8220c664b87fc9fa498b590aab71264f5e6e21f82f46576d0817e8",
+    "src/office/render.rs": "903862c2569378e4a806b55f73d157c6d34fd3067706c5479f5b57bc3e3cd359",
+    "src/office/sheets.rs": "1ce776496c472b032cf2db55bc9ab90601fb9b9700e8d62a16e222d8ee165af0",
+    "src/office/slot.rs": "2cb9f76b5310049599392342c6e547f82aa0f1c1dfbd2e20078713015fd7df2e",
+    "src/office/splice.rs": "214afa416d8600ced00446dc7ac5f966512b4234bbcd4b8c9c863a5568ad4f89",
+    "src/office/tests.rs": "917a111b21df5bcdd8338f2492ee66d43ca51fd5d2ba6a207034c6f4dbd17025",
+    "src/segment/pieces.rs": "9458db6da3b1731f6e9fc6285102d47a5a404d5ca1c662df5cf501f9a737795e",
+    "src/segment/planner.rs": "0dbaf964912c9af0ce7183f9bac72568b2f9c6b62c2bad9d3fce1d2a8e93dde3",
+    "src/segment/tests.rs": "b79b4acf71eba2f1252a05df24c6dd6605d2a7041c342a273e1bec600b18291a",
+    "src/providers/agent.rs": "85773497c829f6d69d107076053ccf7fc39851d368d30bba8cce25c1e13f49ba",
+    "src/providers/http.rs": "9e4ad93689ee49483a7732efbdf07c32c4834484e62b688024a194ea1467da59",
+    "src/providers/mod.rs": "62d8913a1f789eaab670a28e8f29cc340b150252536c942a59af167b5d7418dd",
+    "tests/agents.rs": "e8c27c5fe3ceb5af60d0ebe72a286f2fa226d810518f9e224859d63920b7b4d9",
+    "tests/http.rs": "573b94d86b864883d7288c4a17f2f81f8ed2db5a6105184065ec7302199701cf",
+    "tests/office.rs": "2899366fc854228959b5a0c3ab5a4c0d8f2f3e6a532ca536321c2ab4091e2b70",
+    "tests/policy.rs": "9888643b46d58f00d23f3e5a4d83e9f2a8f4a7b987d7fc307aa7b321c2fdb46a",
+    "tests/support/agent.rs": "b723f5f0c5fbaa168d351f719a34b3f349ef4a6365a9f2c255c45fd2209183f8",
+    "tests/support/mod.rs": "110db009ed621b5deb9af21046e43b43c932ee22226c076a47103fcfe27c809b",
+    "tests/fixtures/book.xlsx": "3c223511979576d66f0c9c1f688123208e95fc317b8da4bf168ba6e60296fe71",
+    "tests/fixtures/fv01-batches.json": "bb38a252c9ddd101cfd237241fb62dbea7c98861662f258b23f0aa875bb915ca",
+    "tests/fixtures/python-baseline.json": "df615129b21a8de5d5c1a6ca62f7d5315cf03f242ca9e13375f8cd86676020cb",
+    "tests/fixtures/slides.pptx": "7184176f0f026f472cd2f598f65e3ec268ca599fdba8826b568aa60b288a4370",
+    "tests/fixtures/word.docx": "eb99d115d84194fbe87fced7d415b39aaf673df6d40d9fd37b14bd64eda30d6b",
+    "verification/toolchain.json": "1b659948cab8024615023f2c8ff7c00c6b0bf165542c384d627d2a1603f36fdf",
+    "verification/verify.sh": "36e5b4fe23e2b4b0fe08bfc00b838096cb679c936c86f3334c85c802fbd00d24",
+    "Cargo.toml": "64822874c4b90013d0e3ca075c3668136b794f32e2193e89ee180274dd7258a2",
+    "Cargo.lock": "d41d27a23d6d7bf25720cff8bb49abfa74a14e39d2da40d11c63d5cddfd7daff",
+    "../.github/workflows/verus.yml": "57c0cb1b94d1c813de46a5972507314b97e6245c64037a34651cc79ccfabe748"
+  },
+  "toolchain": {
+    "verus": "0.2026.11.29.f823b28",
+    "commit": "f823b28ad5034dfc7cd88674241558cf543682e0",
+    "sha256": "1cb9ec46bb68674a46697f1abb50b2471eda7bd91604cc5fca616821678acb16",
+    "rust": "1.100.0-x86_64-unknown-linux-gnu",
+    "z3": "4.16.0",
+    "vstd_vir_sha256": "54031a837a298bdb1e9186b8b303435f13d7af2049ceef9c2bdbb7a2764db47b"
+  },
+  "harnesses": {
+    "fv01": {
+      "invocation": "verus verification/fv01.rs --edition 2024 --crate-type lib --no-cheating --output-json --time",
+      "verification": {
+        "encountered-error": false,
+        "encountered-vir-error": false,
+        "success": true,
+        "verified": 10,
+        "errors": 0,
+        "is-verifying-entire-crate": true
+      },
+      "verus_ms": 682,
+      "project_targets": [
+        "fv01::budget",
+        "fv01::flatten",
+        "fv01::greedy",
+        "fv01::lossless",
+        "fv01::occurrences",
+        "fv01::partition",
+        "fv01::planner::batch_end",
+        "fv01::planner::plan",
+        "fv01::planner::valid_input",
+        "fv01::valid",
+        "fv01::weight"
+      ]
+    },
+    "document": {
+      "invocation": "verus verification/document.rs --edition 2024 --crate-type lib --no-cheating --output-json --time",
+      "verification": {
+        "encountered-error": false,
+        "encountered-vir-error": false,
+        "success": true,
+        "verified": 31,
+        "errors": 0,
+        "is-verifying-entire-crate": true
+      },
+      "verus_ms": 1419,
+      "project_targets": [
+        "document::isolation::allowed",
+        "document::isolation::isolated",
+        "document::isolation::project",
+        "document::isolation::resolves",
+        "document::isolation::selection",
+        "document::ownership::disjoint",
+        "document::ownership::exclusive",
+        "document::pieces::decimal",
+        "document::pieces::digits_ok",
+        "document::pieces::distinct",
+        "document::pieces::encode",
+        "document::pieces::index",
+        "document::pieces::injective",
+        "document::pieces::join",
+        "document::pieces::keyed",
+        "document::pieces::plain",
+        "document::pieces::spans",
+        "document::pieces::value_bound",
+        "document::pieces::wire",
+        "document::routing::align",
+        "document::routing::aligned",
+        "document::routing::assemble",
+        "document::routing::complete",
+        "document::routing::concat",
+        "document::routing::count",
+        "document::routing::independent",
+        "document::routing::settle",
+        "document::routing::tally",
+        "document::routing::unique",
+        "document::splice::copy",
+        "document::splice::cursor",
+        "document::splice::ordered",
+        "document::splice::prefix",
+        "document::splice::prefix_bound",
+        "document::splice::write"
+      ]
+    }
+  },
+  "negative_controls": {
+    "split-exact-fit": {
+      "diagnostic": "postcondition not satisfied",
+      "proof_errors": 1
+    },
+    "drop-last": {
+      "diagnostic": "invariant not satisfied at end of loop body",
+      "proof_errors": 1
+    },
+    "unchecked-sum": {
+      "diagnostic": "possible arithmetic underflow/overflow",
+      "proof_errors": 2
+    },
+    "overlap": {
+      "diagnostic": "invariant not satisfied at end of loop body",
+      "proof_errors": 1
+    },
+    "repeated-ordinal": {
+      "diagnostic": "invariant not satisfied at end of loop body",
+      "proof_errors": 2
+    },
+    "wrong-destination": {
+      "diagnostic": "invariant not satisfied at end of loop body",
+      "proof_errors": 1
+    },
+    "lost-retry": {
+      "diagnostic": "postcondition not satisfied",
+      "proof_errors": 1
+    },
+    "missing-tail": {
+      "diagnostic": "postcondition not satisfied",
+      "proof_errors": 1
+    },
+    "protected-redirect": {
+      "diagnostic": "invariant not satisfied at end of loop body",
+      "proof_errors": 1
+    }
+  },
+  "tests": {
+    "desktop": {
+      "passed": 47,
+      "skipped": 1
+    },
+    "cli": {
+      "passed": 46,
+      "skipped": 1
+    }
+  },
+  "independent_fixture_checks": {
+    "reader": "unzip, LibreOffice 26.2.7.3, pdftotext",
+    "word": "DSTLink",
+    "slides": "DSTSecond",
+    "workbook": {
+      "A1": "SRCYes",
+      "B1": "DSTYes",
+      "A2": 1
+    }
+  },
+  "echo_benchmark": {
+    "word.docx": {
+      "input_bytes": 39482,
+      "calls_each": 21,
+      "identical_uncompressed_members": true,
+      "fv01": {
+        "median_ms": 19.57,
+        "peak_rss_kib": 13668,
+        "median_extract_ms": 0.61
+      },
+      "fv01_through_fv06": {
+        "median_ms": 19.64,
+        "peak_rss_kib": 14328,
+        "median_extract_ms": 0.74
+      }
+    },
+    "slides50.pptx": {
+      "input_bytes": 75513,
+      "calls_each": 21,
+      "identical_uncompressed_members": true,
+      "fv01": {
+        "median_ms": 12.5,
+        "peak_rss_kib": 9120,
+        "median_extract_ms": 1.2
+      },
+      "fv01_through_fv06": {
+        "median_ms": 12.71,
+        "peak_rss_kib": 9444,
+        "median_extract_ms": 1.41
+      }
+    },
+    "slides200.pptx": {
+      "input_bytes": 72448195,
+      "calls_each": 84,
+      "identical_uncompressed_members": true,
+      "fv01": {
+        "median_ms": 100.06,
+        "peak_rss_kib": 13416,
+        "median_extract_ms": 5.6
+      },
+      "fv01_through_fv06": {
+        "median_ms": 100.52,
+        "peak_rss_kib": 13428,
+        "median_extract_ms": 6.05
+      }
+    },
+    "inline1000.xlsx": {
+      "input_bytes": 8890,
+      "calls_each": 21,
+      "identical_uncompressed_members": true,
+      "fv01": {
+        "median_ms": 6.84,
+        "peak_rss_kib": 8748,
+        "median_extract_ms": 1.13
+      },
+      "fv01_through_fv06": {
+        "median_ms": 7.13,
+        "peak_rss_kib": 9360,
+        "median_extract_ms": 1.24
+      }
+    },
+    "inline100000.xlsx": {
+      "input_bytes": 337585,
+      "calls_each": 3,
+      "identical_uncompressed_members": true,
+      "fv01": {
+        "median_ms": 218.11,
+        "peak_rss_kib": 82108,
+        "median_extract_ms": 88.57
+      },
+      "fv01_through_fv06": {
+        "median_ms": 230.17,
+        "peak_rss_kib": 79596,
+        "median_extract_ms": 102.94
+      }
+    },
+    "shared.xlsx": {
+      "input_bytes": 284119,
+      "calls_each": 3,
+      "identical_uncompressed_members": true,
+      "fv01": {
+        "median_ms": 160.43,
+        "peak_rss_kib": 56476,
+        "median_extract_ms": 70.95
+      },
+      "fv01_through_fv06": {
+        "median_ms": 176.53,
+        "peak_rss_kib": 62940,
+        "median_extract_ms": 85.33
+      }
+    }
+  }
+}

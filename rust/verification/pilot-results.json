@@ -1,0 +1,49 @@
+{
+  "baseline": "43eb66d9cbc13692f5eb57341359ccbb6ff40401",
+  "verified_worktree_sha256": {
+    "verification/fv01.rs": "6ab7be9eea50ceb01e732089127b737e9757df3c9401923bed0ef4e5e95db738",
+    "src/segment/planner.rs": "0dbaf964912c9af0ce7183f9bac72568b2f9c6b62c2bad9d3fce1d2a8e93dde3",
+    "src/segment.rs": "d1122331d96094398e8f381ed077fae2de5d32c30f94fd5d259713a86c76c230",
+    "src/runner.rs": "501b2ed1cac874e6b8a0d9e477dc286d4e7be99fb0308a6d58f9abc628dbe33b",
+    "verification/verify.sh": "96e3e7c1479defd677b2d28702a83b963104307e42627c11a4c21c2ed5a075b9"
+  },
+  "verus": "0.2026.11.29.f823b28",
+  "toolchain": "1.100.0-x86_64-unknown-linux-gnu",
+  "z3": "4.16.0",
+  "project_targets": [
+    "fv01::budget",
+    "fv01::flatten",
+    "fv01::greedy",
+    "fv01::lossless",
+    "fv01::occurrences",
+    "fv01::partition",
+    "fv01::planner::batch_end",
+    "fv01::planner::plan",
+    "fv01::planner::valid_input",
+    "fv01::valid",
+    "fv01::weight"
+  ],
+  "verification": {
+    "encountered-error": false,
+    "encountered-vir-error": false,
+    "success": true,
+    "verified": 10,
+    "errors": 0,
+    "is-verifying-entire-crate": true
+  },
+  "verus_ms": 685,
+  "negative_controls": {
+    "split-exact-fit": {
+      "diagnostic": "error: postcondition not satisfied",
+      "proof_errors": 1
+    },
+    "drop-last": {
+      "diagnostic": "error: invariant not satisfied at end of loop body",
+      "proof_errors": 1
+    },
+    "unchecked-sum": {
+      "diagnostic": "error: possible arithmetic underflow/overflow",
+      "proof_errors": 2
+    }
+  }
+}

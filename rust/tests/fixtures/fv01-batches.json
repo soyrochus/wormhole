@@ -1,0 +1,20 @@
+{
+  "book.xlsx": [
+    [["sheet0.B1#seg0", "SRCYes", 0], ["sheet0.A3#seg0", "SRCRepeat", 1]],
+    [["sheet0.G3#seg0", "SRCResult", 2], ["sheet0.A5#seg0", "SRCMerged", 3]],
+    [["sheet1.B1#seg0", "SRCHidden", 4]]
+  ],
+  "slides.pptx": [
+    [["slide0.shape0.tf.p0#seg0", "<run id=\"slide0.shape0.tf.p0.r0\">SRCSlide </run><run id=\"slide0.shape0.tf.p0.r1\">SRCName</run>", 0]],
+    [["slide0.shape1.table.row0.cell0.p0.r0#seg0", "SRCTable", 1], ["slide0.shape2.shape0.shape0.tf.p0.r0#seg0", "SRCGroup", 2]],
+    [["slide1.shape0.tf.p0.r0#seg0", "SRCSecond", 3], ["slide0.notes.p0.r0#seg0", "SRCNotes", 4]]
+  ],
+  "word.docx": [
+    [["body.p0#seg0", "<run id=\"body.p0.r0\">SRCBudget &amp; </run><run id=\"body.p0.r1\">SRCcost &lt; 300 EUR.</run>", 0]],
+    [["body.p1.r0#seg0", "SRCRepeat", 1], ["body.p2.r0#seg0", "SRCRepeat", 2]],
+    [["body.p3.r0#seg0", "SRCLink", 3], ["body.table0.row0.cell0.p0.r0#seg0", "SRCMerged", 4]],
+    [["body.table0.row0.cell0.table0.row0.cell0.p0.r0#seg0", "SRCNested", 5], ["section0.header.p0.r0#seg0", "SRCHeader", 6]],
+    [["section0.header.first.p0.r0#seg0", "SRCFirst", 7], ["section0.header.even.p0.r0#seg0", "SRCEven", 8]],
+    [["section0.footer.p0.r0#seg0", "SRCFooter", 9]]
+  ]
+}

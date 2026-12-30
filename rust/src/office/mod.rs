@@ -1,13 +1,20 @@
+mod isolation;
+mod ownership;
 mod package;
 mod paragraphs;
+mod render;
 mod sheets;
-use crate::Interaction;
+mod slot;
+mod splice;
+use slot::{Role, Slot};
+
+use crate::{Interaction, association::associate};
 use anyhow::{Context, Result, ensure};
 pub(crate) use package::Package;
 use roxmltree::{Document, Node};
 use std::{
     collections::{HashMap, HashSet},
-    ops::Range,
+    sync::Arc,
 };
 
 #[derive(Default, Debug)]
@@ -18,19 +25,6 @@ pub struct Coverage {
     pub warnings: Vec<String>,
 }
 
-#[derive(Clone, Debug)]
-struct Slot {
-    part: usize,
-    range: Range<usize>,
-}
-impl Slot {
-    fn new(part: usize, node: Node<'_, '_>) -> Self {
-        Self {
-            part,
-            range: node.range(),
-        }
-    }
-}
 #[derive(Debug)]
 enum Targets {
     Runs(Vec<(String, Slot)>),
@@ -50,22 +44,24 @@ impl Unit {
 }
 #[derive(Default)]
 pub struct Plan {
-    pub units: Vec<Unit>,
+    units: Vec<Unit>,
+    snapshot: Arc<()>,
+    accepted: Vec<Option<Replacement>>,
     pub coverage: Coverage,
     strings: Option<sheets::Shared>,
 }
 pub fn extract(package: &Package, format: &str, io: &dyn Interaction) -> Result<Plan> {
-    let mut plan = Plan::default();
+    let mut plan = Plan {
+        snapshot: package.snapshot.clone(),
+        ..Plan::default()
+    };
     match format {
         "docx" => paragraphs::word(package, &mut plan, io)?,
         "pptx" => paragraphs::slides(package, &mut plan, io)?,
         _ => sheets::workbook(package, &mut plan, io)?,
     }
-    let mut ids = HashSet::new();
-    ensure!(
-        plan.units.iter().all(|u| ids.insert(&u.id)),
-        "Duplicate document unit IDs"
-    );
+    plan.validate(package, io)?;
+    plan.accepted.resize_with(plan.units.len(), || None);
     Ok(plan)
 }
 
@@ -84,7 +80,7 @@ fn unpack(text: &str, runs: &[(String, Slot)]) -> Result<Vec<String>> {
     }
     let wrapped = format!("<root>{text}</root>");
     let doc = Document::parse(&wrapped).map_err(|_| anyhow::anyhow!("invalid run markup"))?;
-    let mut map = HashMap::new();
+    let mut replies = Vec::new();
     for child in doc.root_element().children() {
         if child.is_text() && child.text().unwrap_or("").trim().is_empty() {
             continue;
@@ -97,97 +93,170 @@ fn unpack(text: &str, runs: &[(String, Slot)]) -> Result<Vec<String>> {
             "unexpected run content"
         );
         let id = child.attribute("id").context("missing run ID")?;
-        ensure!(
-            map.insert(id, child.text().unwrap_or_default().to_owned())
-                .is_none(),
-            "duplicate run ID"
-        );
+        replies.push((id.to_owned(), child.text().unwrap_or_default().to_owned()));
     }
-    ensure!(map.len() == runs.len(), "missing or extra run IDs");
-    runs.iter()
-        .map(|(id, _)| map.remove(id.as_str()).context("unknown run ID"))
+    associate(runs.iter().map(|(id, _)| id.as_str()), replies)?
+        .into_iter()
+        .map(|value| value.context("missing run ID"))
         .collect()
 }
 
-pub(crate) enum Edit {
-    Text(String),
-    Raw(String),
+enum Replacement {
+    Identity,
+    Runs(Vec<String>),
+    Cells(String),
 }
-type Edits = Vec<(Range<usize>, Edit)>;
-pub(crate) type Changes = HashMap<usize, Edits>;
-fn replace(changes: &mut Changes, slot: &Slot, text: String) {
-    changes
-        .entry(slot.part)
-        .or_default()
-        .push((slot.range.clone(), Edit::Text(text)));
+
+// Only the consuming Plan::finish constructs a publication plan. There is no
+// operation accepting a provider-supplied interval or a fragment of raw XML.
+pub(crate) struct Changes {
+    snapshot: Arc<()>,
+    parts: HashMap<usize, Edits>,
+}
+#[derive(Default)]
+struct Edits {
+    text: Vec<(Slot, String)>,
+    additions: Option<sheets::Additions>,
+}
+
+impl Changes {
+    fn replace(&mut self, slot: Slot, value: String) {
+        self.parts
+            .entry(slot.part())
+            .or_default()
+            .text
+            .push((slot, value));
+    }
 }
 
 impl Plan {
-    pub fn insert(&mut self, idx: usize, text: &str, changes: &mut Changes) -> Result<()> {
-        let unit = &self.units[idx];
-        if unit.text == text {
-            return Ok(());
-        }
-        ensure!(valid(text), "unsupported XML character");
-        match &unit.targets {
-            Targets::Runs(runs) => {
-                // Validate every ID before recording the first change.
-                let decoded = unpack(text, runs)?;
-                for ((_, slot), value) in runs.iter().zip(decoded) {
-                    replace(changes, slot, value)
+    pub fn units(&self) -> &[Unit] {
+        &self.units
+    }
+
+    fn validate(&self, pkg: &Package, io: &dyn Interaction) -> Result<()> {
+        ensure!(
+            Arc::ptr_eq(&self.snapshot, &pkg.snapshot),
+            "Stale document plan"
+        );
+        let mut ids = HashSet::new();
+        let mut by_part: HashMap<usize, Vec<(usize, usize, usize)>> = HashMap::new();
+        let mut claim = |slot: &Slot, role, owner| -> Result<()> {
+            let xml = pkg.original(slot.part())?;
+            let range = slot.checked_range(xml, role)?;
+            by_part
+                .entry(slot.part())
+                .or_default()
+                .push((range.start, range.end, owner));
+            Ok(())
+        };
+        let mut locations = 0usize;
+        for (owner, unit) in self.units.iter().enumerate() {
+            io.check()?;
+            ensure!(
+                !unit.id.is_empty()
+                    && !unit.id.contains('#')
+                    && ids.insert(&unit.id)
+                    && !unit.text.is_empty(),
+                "Invalid or duplicate document unit"
+            );
+            match &unit.targets {
+                Targets::Runs(runs) => {
+                    let mut keys = HashSet::new();
+                    ensure!(!runs.is_empty(), "Missing run targets");
+                    for (id, slot) in runs {
+                        ensure!(
+                            !id.is_empty() && keys.insert(id),
+                            "Invalid or duplicate run ID"
+                        );
+                        claim(slot, Role::Run, owner)?;
+                    }
+                    locations += 1;
+                }
+                Targets::Cells(cells) => {
+                    ensure!(!cells.is_empty(), "Missing cell targets");
+                    for cell in cells {
+                        let (slot, role) = cell.target(self.strings.as_ref(), &unit.text)?;
+                        claim(slot, role, owner)?;
+                    }
+                    locations += cells.len();
                 }
             }
-            Targets::Cells(cells) => sheets::insert(cells, &mut self.strings, text, changes)?,
+        }
+        ensure!(
+            locations == self.coverage.eligible_locations,
+            "Inconsistent coverage"
+        );
+        for (part, mut intervals) in by_part {
+            io.check()?;
+            let xml = pkg.original(part)?;
+            intervals.sort_unstable();
+            ensure!(
+                ownership::disjoint(&intervals, xml.len(), self.units.len()),
+                "Conflicting document targets"
+            );
+        }
+        if let Some(table) = &self.strings {
+            table.validate()?;
         }
         Ok(())
     }
-    pub fn finish(&mut self, changes: &mut Changes) {
-        if let Some(shared) = self.strings.take() {
-            shared.finish(changes)
-        }
-    }
-}
 
-/// Apply byte ranges against the original part. Keep namespaces, run properties,
-/// unknown elements and relationship attributes byte-for-byte outside text nodes.
-fn apply(xml: &str, mut edits: Edits, io: &dyn Interaction) -> Result<String> {
-    edits.sort_by_key(|(r, _)| r.start);
-    let mut out = String::with_capacity(xml.len());
-    let mut pos = 0;
-    for (range, edit) in edits {
-        io.check()?;
-        ensure!(pos <= range.start, "Overlapping Office edits");
-        out.push_str(&xml[pos..range.start]);
-        let old = &xml[range.clone()];
-        match edit {
-            Edit::Raw(s) => out.push_str(&s),
-            Edit::Text(s) => {
-                let open = old.find('>').context("Invalid text element")?;
-                let close = old.rfind("</").context("Invalid closing tag")?;
-                let head = &old[..open];
-                if s.starts_with(char::is_whitespace) || s.ends_with(char::is_whitespace) {
-                    if head.contains("xml:space") {
-                        out.push_str(
-                            &head
-                                .replace("\"default\"", "\"preserve\"")
-                                .replace("'default'", "'preserve'"),
-                        );
-                    } else {
-                        out.push_str(head);
-                        out.push_str(" xml:space=\"preserve\"");
+    pub fn insert(&mut self, idx: usize, text: &str) -> Result<()> {
+        let unit = self.units.get(idx).context("Unknown unit")?;
+        ensure!(self.accepted[idx].is_none(), "Repeated unit");
+        ensure!(valid(text), "Unsupported XML character");
+        if matches!(unit.targets, Targets::Cells(_)) {
+            ensure!(
+                text.encode_utf16().count() <= 32767,
+                "Excel cell exceeds its text limit"
+            );
+        }
+        let replacement = if unit.text == text {
+            Replacement::Identity
+        } else {
+            match &unit.targets {
+                Targets::Runs(runs) => Replacement::Runs(unpack(text, runs)?),
+                Targets::Cells(_) => Replacement::Cells(text.into()),
+            }
+        };
+        // One assignment, after all fallible decoding and validation.
+        self.accepted[idx] = Some(replacement);
+        Ok(())
+    }
+
+    pub fn finish(mut self, io: &dyn Interaction) -> Result<(Changes, Vec<bool>, Coverage)> {
+        let mut changes = Changes {
+            snapshot: self.snapshot,
+            parts: HashMap::new(),
+        };
+        ensure!(
+            self.accepted.len() == self.units.len(),
+            "Incomplete decision record"
+        );
+        let mut states = Vec::with_capacity(self.units.len());
+        for (unit, replacement) in self.units.into_iter().zip(self.accepted) {
+            io.check()?;
+            states.push(replacement.is_some());
+            match (unit.targets, replacement) {
+                (_, None | Some(Replacement::Identity)) => {}
+                (Targets::Runs(runs), Some(Replacement::Runs(values))) => {
+                    ensure!(runs.len() == values.len(), "Run count mismatch");
+                    for ((_, slot), value) in runs.into_iter().zip(values) {
+                        changes.replace(slot, value);
                     }
-                } else {
-                    out.push_str(head);
                 }
-                out.push('>');
-                out.push_str(&escape(&s));
-                out.push_str(&old[close..]);
+                (Targets::Cells(cells), Some(Replacement::Cells(value))) => {
+                    sheets::insert(cells, &mut self.strings, &value, &mut changes)?;
+                }
+                _ => anyhow::bail!("Replacement type mismatch"),
             }
         }
-        pos = range.end;
+        if let Some(shared) = self.strings {
+            shared.finish(&mut changes)?;
+        }
+        Ok((changes, states, self.coverage))
     }
-    out.push_str(&xml[pos..]);
-    Ok(out)
 }
 
 fn children<'a, 'b>(node: Node<'a, 'b>, name: &'static str) -> impl Iterator<Item = Node<'a, 'b>> {
@@ -195,3 +264,6 @@ fn children<'a, 'b>(node: Node<'a, 'b>, name: &'static str) -> impl Iterator<Ite
         n.has_tag_name(name) && n.tag_name().namespace() == node.tag_name().namespace()
     })
 }
+
+#[cfg(test)]
+mod tests;
